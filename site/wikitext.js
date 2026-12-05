@@ -5,7 +5,7 @@ export const RESERVED_IDS = [
   "q", "results", "content", "source", "preview", "problems", "note", "send", "reset", "name", "name-field", "editor-title", "site-data",
   "drafts", "question", "question-text", "question-name", "similar", "compose", "field-title", "field-short", "field-section", "field-door",
   "ask-field", "field-ask", "field-words", "name-check", "block-bar", "block-name", "give-own", "give-menu", "add-sibling", "link-list",
-  "send-help", "manual-copy", "stale", "stale-list", "stale-merge", "stale-send", "suggestions", "tab-page", "tab-side", "tab-search",
+  "send-help", "manual-copy", "copy-again", "stale", "stale-list", "stale-merge", "stale-send", "suggestions", "tab-page", "tab-side", "tab-search",
   "panel-page", "panel-side", "panel-search", "side-look", "after", "search-look", "ask-bar", "ask-label", "ask-input", "ask-cancel",
   "picture-file", "split-tabs",
 ];

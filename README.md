@@ -8,7 +8,7 @@ Nothing needs installing, and you need no account until you send your change.
 
 - To change a page, press **Edit this page** at the bottom of it. To add one, press **Write a new page** on the home page.
 - The wiki's editor opens: fields for the title and the other header lines, the page's text below them, and on the right the page exactly as it will look, updating as you type. The other tabs show where the page sits in the sidebar and how it shows in search. Mistakes and tidying suggestions are listed beside the preview in plain words.
-- When it looks right, press **Send to GitHub**. GitHub opens; sign in or create a free account, then press **Commit changes…**, **Propose changes** and **Create pull request**. For an edit, your text is already copied: select everything in GitHub's editor and paste over it.
+- When it looks right, press **Send to GitHub**. Your page is copied and GitHub opens on the right file. The editor lists every step to do there: sign in or create a free account, fork the wiki if GitHub asks, paste your page (for an edit, select everything first), press **Commit changes…** and **Propose changes**, and finish with **Create pull request**. Nothing reaches the team until that last press. **Copy my page again** copies it once more if GitHub lost it.
 
 Each page starts with header lines. `title`, `section` and `short` are required; `pages/_template.md` explains the rest. Below the header is plain Markdown.
 
