@@ -11,7 +11,6 @@ const NEW_KEY = "new:";
 const UNNAMED = "untitled";
 const LIVE_REFRESH = 180000;
 const WAIT = 150;
-const MAX_URL = 8000;
 const LINK_LIMIT = 8;
 const SIMILAR_LIMIT = 3;
 const CHANGE_LIMIT = 40;
@@ -43,12 +42,10 @@ const SAY = {
   name: "Give the file a name: lowercase words joined by dashes, not already used.",
   askFirst: "Type what your page will answer first.",
   started: "Your page is started. Write the In short line, then the page below it.",
-  copied: "Your page is copied and GitHub is open in a new tab.",
-  filled: "GitHub is open in a new tab with your new page filled in.",
-  manual: "Your page could not be copied by itself. Copy it from the box below with Ctrl C. GitHub is open in a new tab.",
-  press: "In GitHub press ",
-  then: ", then ",
-  end: ".",
+  copied: "Your page is copied and GitHub is open in a new tab. Do these steps there:",
+  manual: "Your page could not be copied by itself. Copy it from the box below with Ctrl C, then do these steps in the GitHub tab:",
+  again: "Copied again. Paste it in GitHub with Ctrl V.",
+  noClipboard: "This browser cannot copy by itself.",
   merged: "The new version of the page is in. Your text is at the bottom: move what you need and delete the rest.",
   kept: "Your earlier text is below. Move what you need, then delete the rest.",
   changed: "That text changed. Look at the list again.",
@@ -108,10 +105,19 @@ const SAY = {
     bad: url => `The YouTube link "${url}" does not point to a video, so it shows as a plain link. Copy the link from the Share button under the video.`,
   },
 };
-const CLICKS = {
-  edit: ["Ctrl A", "Ctrl V", "Commit changes…", "Propose changes", "Create pull request"],
-  paste: ["Ctrl V", "Commit changes…", "Propose changes", "Create pull request"],
-  filled: ["Commit changes…", "Propose changes", "Create pull request"],
+const STEP = {
+  signIn: ["Sign in if GitHub asks. The first time, it may ask you to make a free account."],
+  fork: ["If GitHub says you need to fork the repository first, click ", { key: "Fork this repository" }, ". If your page is gone after that, come back to this tab, click ", { key: "Copy my page again" }, " below and paste again."],
+  name: ["The file name box should say ", { name: true }, ". Do not change it. If it is empty, type it in."],
+  pasteNew: ["Click in the empty file and press ", { key: "Ctrl V" }, " (", { key: "Cmd V" }, " on a Mac) to put your page in."],
+  pasteEdit: ["Click in the page text, press ", { key: "Ctrl A" }, " then ", { key: "Ctrl V" }, " (", { key: "Cmd A" }, " then ", { key: "Cmd V" }, " on a Mac) to put your page in its place."],
+  commit: ["Click ", { key: "Commit changes…" }, ". If GitHub asks where to put it, pick “Create a new branch for this commit and start a pull request”, not “Commit directly to the main branch”."],
+  propose: ["Click ", { key: "Propose changes" }, " if GitHub shows it."],
+  request: ["Click ", { key: "Create pull request" }, ". If a form follows, click ", { key: "Create pull request" }, " again. You are done when GitHub shows your pull request with a number."],
+};
+const STEPS = {
+  edit: [STEP.signIn, STEP.fork, STEP.pasteEdit, STEP.commit, STEP.propose, STEP.request],
+  create: [STEP.signIn, STEP.fork, STEP.name, STEP.pasteNew, STEP.commit, STEP.propose, STEP.request],
 };
 const INSERTS = {
   heading: "\n## A heading\n\n",
@@ -646,11 +652,14 @@ function selectTab(tab) {
   tab.focus();
 }
 
-function help(lead, clicks, whole) {
+const part = piece => typeof piece === "string" ? piece
+  : piece.key ? el("kbd", { textContent: piece.key })
+  : el("code", { textContent: `${name.value}.md` });
+
+function help(lead, steps, whole) {
   const box = $("send-help");
-  const steps = clicks.flatMap((click, i) => [i ? SAY.then : SAY.press, el("kbd", { textContent: click })]);
   one(".howto-lead", box).textContent = lead;
-  one(".howto-clicks", box).replaceChildren(...steps, SAY.end);
+  one(".howto-steps", box).replaceChildren(...steps.map(step => el("li", {}, step.map(part))));
   const manual = $("manual-copy");
   manual.hidden = !whole;
   box.hidden = false;
@@ -662,26 +671,26 @@ function help(lead, clicks, whole) {
   }
 }
 
-function copyThenOpen(whole, url, clicks) {
-  const copied = navigator.clipboard ? navigator.clipboard.writeText(whole) : Promise.reject(new Error("no clipboard"));
+const copy = whole => navigator.clipboard ? navigator.clipboard.writeText(whole) : Promise.reject(new Error(SAY.noClipboard));
+
+function copyThenOpen(whole, url, steps) {
+  const copied = copy(whole);
   window.open(url, "_blank", "noopener");
-  copied.then(() => help(SAY.copied, clicks), () => help(SAY.manual, clicks, whole));
+  copied.then(() => help(SAY.copied, steps), () => help(SAY.manual, steps, whole));
+}
+
+function copyAgain() {
+  const whole = text();
+  copy(whole).then(() => say(SAY.again), () => help(SAY.manual, page ? STEPS.edit : STEPS.create, whole));
 }
 
 function deliver() {
   $("stale").hidden = true;
   const whole = text();
   if (page) {
-    copyThenOpen(whole, `${repo}/edit/main/pages/${page}.md`, CLICKS.edit);
+    copyThenOpen(whole, `${repo}/edit/main/pages/${page}.md`, STEPS.edit);
   } else {
-    const empty = `${repo}/new/main/pages?filename=${encodeURIComponent(`${name.value}.md`)}`;
-    const filled = `${empty}&value=${encodeURIComponent(whole)}`;
-    if (filled.length > MAX_URL) {
-      copyThenOpen(whole, empty, CLICKS.paste);
-    } else {
-      window.open(filled, "_blank", "noopener");
-      help(SAY.filled, CLICKS.filled);
-    }
+    copyThenOpen(whole, `${repo}/new/main/pages?filename=${encodeURIComponent(`${name.value}.md`)}`, STEPS.create);
   }
   slotKey = draftKey();
   keep(slotKey, draftOf(whole, true));
@@ -896,6 +905,7 @@ send.addEventListener("click", sendToGitHub);
 addEventListener("focus", refreshLive);
 setInterval(refreshLive, LIVE_REFRESH);
 $("stale-send").addEventListener("click", deliver);
+$("copy-again").addEventListener("click", copyAgain);
 $("stale-merge").addEventListener("click", startFromLive);
 $("reset").addEventListener("click", () => {
   drafts.drop(slotKey ?? draftKey());
