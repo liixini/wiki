@@ -1,6 +1,6 @@
 export const CHOICES = ["desktop", "linux"];
 export const REQUIRED = ["title", "section", "short"];
-export const RESERVED_IDS = ["q", "results", "content", "source", "preview", "problems"];
+export const RESERVED_IDS = ["q", "results", "content", "source", "preview", "problems", "note", "send", "reset", "name", "name-field", "editor-title", "site-data"];
 export const RESERVED_PAGES = ["pagefind", "fonts", "vendor", "source", "edit", "404"];
 const LIST = ";";
 

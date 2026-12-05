@@ -123,7 +123,7 @@ const siteData = JSON.stringify({ sections: site.sections, doors: site.doors, pa
 write("edit", fill(template, {
   ...base, root: "../", title: `Edit · ${escape(site.title)}`, description: escape(site.description), nav: nav(site, pages, "", "../"), kind: "editor-page",
   scripts: `<script src="../vendor/markdown-it.min.js" defer></script><script src="../vendor/markdown-it-container.min.js" defer></script><script type="module" src="../editor.js"></script>`,
-  body: readFileSync(join(SITE, "editor.html"), "utf8").replace("{{site_data}}", siteData),
+  body: readFileSync(join(SITE, "editor.html"), "utf8").replace("{{site_data}}", () => siteData),
 }));
 
 pages.forEach((page, index) => {
