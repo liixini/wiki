@@ -1,4 +1,4 @@
-import { lf } from "./wikitext.js";
+import { lf, tabKey, tabStep, TAB } from "./wikitext.js";
 
 const ROOT = document.documentElement.dataset.root;
 const REPORT = document.documentElement.dataset.report;
@@ -116,6 +116,54 @@ function videos(scope) {
 }
 
 const ASK = { desktop: "Pick your desktop to see only its steps.", linux: "Pick your Linux version to see only its steps." };
+const WAYS = { list: "Ways to do this", id: "way-", panel: "-panel", sync: "waypick" };
+let wayGroups = 0;
+
+function tabs(options) {
+  const labels = options.map(option => option.dataset.label);
+  const key = tabKey(labels);
+  const group = `${WAYS.id}${++wayGroups}-`;
+  const buttons = labels.map((label, i) => {
+    const button = el("button", { className: "way", type: "button", role: "tab", id: `${group}${i}`, textContent: label });
+    button.setAttribute("aria-controls", `${group}${i}${WAYS.panel}`);
+    return button;
+  });
+  const list = el("div", { className: "ways-list", role: "tablist", ariaLabel: WAYS.list }, buttons);
+  const chooser = el("div", { className: "chooser ways" }, [list]);
+  chooser.dataset.key = key;
+  options[0].before(chooser);
+  chooser.append(...options);
+  options.forEach((option, i) => {
+    Object.assign(option, { id: `${group}${i}${WAYS.panel}`, role: "tabpanel" });
+    option.setAttribute("aria-labelledby", buttons[i].id);
+  });
+  const pick = (label, keep) => {
+    const at = Math.max(0, labels.indexOf(label));
+    options.forEach((option, i) => {
+      if (i === at) option.removeAttribute("hidden");
+      else option.setAttribute("hidden", "until-found");
+      option.tabIndex = i === at ? 0 : -1;
+      buttons[i].setAttribute("aria-selected", String(i === at));
+      buttons[i].tabIndex = option.tabIndex;
+    });
+    if (!keep) return;
+    remember.set(key, labels[at]);
+    for (const other of $$(".ways")) {
+      if (other !== chooser && other.dataset.key === key) other.dispatchEvent(new CustomEvent(WAYS.sync, { detail: labels[at] }));
+    }
+  };
+  buttons.forEach(button => button.addEventListener("click", () => pick(button.textContent, true)));
+  list.addEventListener("keydown", event => {
+    const next = tabStep(event.key, buttons.indexOf(event.target), buttons.length);
+    if (next === null) return;
+    event.preventDefault();
+    pick(labels[next], true);
+    buttons[next].focus();
+  });
+  options.forEach(option => option.addEventListener("beforematch", () => pick(option.dataset.label, true)));
+  chooser.addEventListener(WAYS.sync, event => pick(event.detail));
+  pick(remember.get(key));
+}
 
 function choosers(scope) {
   const groups = new Map();
@@ -127,6 +175,10 @@ function choosers(scope) {
   }
   for (const options of new Set(groups.values())) {
     const kind = options[0].dataset.kind;
+    if (kind === TAB) {
+      tabs(options);
+      continue;
+    }
     const labels = options.map(option => option.dataset.label);
     const hint = el("p", { className: "pick-hint", textContent: ASK[kind] });
     const buttons = labels.map(label => el("button", { className: "plate", type: "button", textContent: label }));

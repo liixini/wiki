@@ -12,6 +12,8 @@ Nothing needs installing, and you need no account until you send your change.
 
 Each page starts with header lines. `title`, `section` and `short` are required; `pages/_template.md` explains the rest. Below the header is plain Markdown.
 
+Steps that differ go in blocks: `:::desktop Niri` or `:::linux Fedora` for each desktop or Linux version, and `:::tab Imperative` for each way of doing the same thing, each closed by a `:::` line. Readers see the first tab until they pick another, and the pick is remembered on every page with the same tabs. A block inside another block needs fewer colons than the outer one, so tabs inside a linux block inside a desktop block are written `:::tab`, `::::linux` and `:::::desktop`. The editor's **Split into tabs** and **Tabs** buttons write this for you.
+
 Every pull request is built automatically. If something is wrong, the build names the file and line and says what to change. Merged pages go live on their own.
 
 ## Pictures and videos

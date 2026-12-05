@@ -1,4 +1,5 @@
-export const CHOICES = ["desktop", "linux"];
+export const TAB = "tab";
+export const CHOICES = ["desktop", "linux", TAB];
 export const REQUIRED = ["title", "section", "short"];
 export const RESERVED_IDS = [
   "q", "results", "content", "source", "preview", "problems", "note", "send", "reset", "name", "name-field", "editor-title", "site-data",
@@ -6,7 +7,7 @@ export const RESERVED_IDS = [
   "ask-field", "field-ask", "field-words", "name-check", "block-bar", "block-name", "give-own", "give-menu", "add-sibling", "link-list",
   "send-help", "manual-copy", "stale", "stale-list", "stale-merge", "stale-send", "suggestions", "tab-page", "tab-side", "tab-search",
   "panel-page", "panel-side", "panel-search", "side-look", "after", "search-look", "ask-bar", "ask-label", "ask-input", "ask-cancel",
-  "picture-file",
+  "picture-file", "split-tabs",
 ];
 export const RESERVED_PAGES = ["pagefind", "fonts", "vendor", "source", "edit", "media", "404"];
 export const MEDIA = "media";
@@ -30,6 +31,9 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const CLOSER = /^ {0,3}(:{3,}) *$/;
 const OPENER = new RegExp(`^( {0,3})(:{3,})(\\s*(?:${CHOICES.join("|")}))(?:[ \\t]+(.*?))?\\s*$`);
 const COLON = ":";
+const COLONS = 3;
+const TAB_KEY = "tab:";
+const TAB_GLUE = "|";
 const NEAR = 2;
 const NEAR_SHARE = 3;
 const MAX_SENTENCES = 2;
@@ -381,11 +385,15 @@ export function sibling(text, block, prompt, step) {
   return { text: rows.join("\n"), select: [from, from + prompt.length] };
 }
 
-export function nest(text, from, to, insert) {
-  const inner = Math.max(0, ...blocks(insert).map(block => block.colons));
-  const line = lineAt(text, from);
-  let block = blockAt(text, from);
+function enclosing(text, offset) {
+  const line = lineAt(text, offset);
+  let block = blockAt(text, offset);
   while (block && (line === block.open || line === block.close)) block = block.parent;
+  return block;
+}
+
+export function nest(text, from, to, insert, block = enclosing(text, from)) {
+  const inner = Math.max(0, ...blocks(insert).map(each => each.colons));
   const rows = text.split("\n");
   const raised = [];
   let shift = 0;
@@ -402,6 +410,29 @@ export function nest(text, from, to, insert) {
   const upgraded = rows.join("\n");
   const end = from + shift + insert.length;
   return { text: upgraded.slice(0, from + shift) + insert + upgraded.slice(to + shift), select: [end, end], raised };
+}
+
+export const canSeparate = block => block.kind !== TAB && block.names.length > 1;
+
+export const canSplit = (text, block) => block.kind !== TAB && block.close !== null
+  && !blocks(text).some(each => each.kind === TAB && each.parent?.open === block.open);
+
+export function splitTabs(text, block, [first, second], step) {
+  const rows = text.split("\n");
+  const inside = rows.slice(block.open + 1, block.close).join("\n");
+  const fence = COLON.repeat(Math.max(COLONS, ...blocks(inside).map(each => each.colons + 1)));
+  const opener = name => `${fence}${TAB} ${name}`;
+  const insert = `${[opener(first), inside.trim() ? inside : step, fence, "", opener(second), step, fence].join("\n")}\n`;
+  const result = nest(text, lineStart(text, block.open + 1), lineStart(text, block.close), insert, block);
+  const from = result.select[0] - insert.length + fence.length + TAB.length + 1;
+  return { ...result, select: [from, from + first.length] };
+}
+
+export const tabKey = labels => TAB_KEY + [...labels].sort().join(TAB_GLUE);
+
+export function tabStep(key, at, count) {
+  const steps = { ArrowRight: at + 1, ArrowLeft: at - 1 + count, Home: 0, End: count - 1 };
+  return key in steps ? steps[key] % count : null;
 }
 
 const spansOf = (row, pattern) => [...row.matchAll(pattern)].map(match => [match.index, match.index + match[0].length]);
