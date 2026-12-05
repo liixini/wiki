@@ -2,7 +2,8 @@ import {
   markdown, read, article, slugify, same, lf, broken, header, values, setField, gap, lineCount, lineStart, orderAfter, tooLong, nameProblem,
   findPages, blockAt, separate, sibling, nest, canSeparate, canSplit, splitTabs, tabStep, modified, tidy, isCommand, inFence, brokenLinks, changes, difference, stash, unstash, shelve, pictureLine,
   lostPictures, findPictures, pictureProblems, pictureKind, gifFrames, webpAnimated, stripWebp, youtube, badVideos, plainVideos, pngAnimated, ownLine, withoutData,
-  PICTURE_LIMITS, PICTURE_SAY, TAB,
+  sendRequest, sendOutcome, creditProblem, proofShare, mediaFiles, base64Bytes, passMessage, signInUrl,
+  PICTURE_LIMITS, PICTURE_SAY, CREDIT_SAY, POSTBOX_PATHS, SEND_KINDS, JSON_TYPE, PASS_KEY, TAB,
 } from "./wikitext.js";
 import { el, enhance, related, drafts, liveSource } from "./wiki.js";
 
@@ -28,6 +29,14 @@ const DATA = "data:";
 const FILE_STEM = /\.[^.]*$/;
 const FILE_GAPS = /[-_\s]+/g;
 const FULL = ["count", "total"];
+const SEND_TIMEOUT = 60000;
+const PROOF_WORKER = "./proof.js";
+const RECEIPT = ["sent", "pr", "landed"];
+const DOWN = { kind: "down" };
+const SIGN_IN_WINDOW = "skwd-wiki-sign-in";
+const SIGN_IN_FEATURES = "popup,width=620,height=720";
+const BEARER = "Bearer ";
+const SIGN_IN_WAIT = 60000;
 const SAY = {
   editTitle: "Edit this page",
   newTitle: "Write a new page",
@@ -86,6 +95,19 @@ const SAY = {
   emptyStep: "- The steps go here.",
   report: (title, id) => `If none of this helps, see [${title}](../${id}/).`,
   tooBig: "This draft is too big to keep in this browser, so it is lost if you close the page. Send it to GitHub before you leave.",
+  box: {
+    button: "Send",
+    sending: "Sending…",
+    proving: share => `Sending… first a quick check that you are a person, not a spam robot (${share}%).`,
+    sent: reviewer => `Sent. ${reviewer[0].toUpperCase()}${reviewer.slice(1)} reviews changes, usually within a few days. Your change is here, and the link works without a GitHub account too:`,
+    team: "the wiki team",
+    signInSlow: "Sign-in didn't finish. Close the GitHub window and try again, or send without pictures.",
+    down: "The wiki's postbox did not answer, so your page was not sent. You can send it through GitHub yourself instead.",
+    already: "You sent this version already. Change something to send again.",
+    held: reviewer => `Your text is in. The pictures wait until ${reviewer} has looked at them, so the change shows as not ready until then.`,
+    signedIn: login => `Signed in as ${login}. Your change will carry your GitHub name.`,
+    signedOut: "Signed out.",
+  },
   picture: {
     working: "Making the picture ready for the web…",
     describe: "Describe the picture for someone who cannot see it",
@@ -156,6 +178,9 @@ const viewTabs = one(".tabs");
 const askBar = $("ask-bar");
 const askInput = $("ask-input");
 const pictureFile = $("picture-file");
+const credit = $("credit-name");
+const outbox = $("outbox");
+const postbox = site.postbox ?? "";
 const OUTPUT = document.createElement("canvas").toDataURL(WEBP).startsWith(DATA + WEBP) ? WEBP : JPEG;
 const blobs = new Map();
 const params = new URLSearchParams(location.search);
@@ -183,8 +208,44 @@ let searching;
 let stored = new Map();
 let pendingAsk = null;
 let homeless = false;
+let sending = false;
+let sentText = null;
+let signedIn = readPass();
+let signInTimer;
 
 const say = text => { note.textContent = text; };
+
+function readPass() {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(PASS_KEY));
+    return kept && kept.exp > Date.now() ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
+function keepPass(found) {
+  signedIn = found;
+  try {
+    if (found) sessionStorage.setItem(PASS_KEY, JSON.stringify(found));
+    else sessionStorage.removeItem(PASS_KEY);
+  } catch {}
+}
+
+function showAccount() {
+  $("account").hidden = !postbox;
+  $("sign-in").hidden = Boolean(signedIn);
+  $("signed-in").hidden = !signedIn;
+  $("sign-out").hidden = !signedIn;
+  $("signed-login").textContent = signedIn?.login ?? "";
+  $("credit-field").hidden = !postbox || Boolean(signedIn);
+}
+
+function signIn() {
+  clearTimeout(signInTimer);
+  signInTimer = setTimeout(() => say(SAY.box.signInSlow), SIGN_IN_WAIT);
+  window.open(signInUrl(postbox, location.origin), SIGN_IN_WINDOW, SIGN_IN_FEATURES);
+}
 const text = () => head + unstash(source.value, stored);
 const shown = n => new RegExp(`picture:${n}(?!\\d)`).test(source.value);
 const looks = () => head + unstash(source.value, new Map([...stored].filter(([n]) => shown(n)).flatMap(([n, uri]) => {
@@ -244,9 +305,11 @@ function editField(event) {
   schedule();
 }
 
-function draftOf(whole, sent) {
-  return { base: basis, text: whole, ...(!page && { name: name.value, named }), ...(sent && { sent: true }) };
+function draftOf(whole, receipt) {
+  return { base: basis, text: whole, ...(!page && { name: name.value, named }), ...receipt };
 }
+
+const receiptOf = draft => Object.fromEntries(RECEIPT.filter(key => key in draft).map(key => [key, draft[key]]));
 
 function keep(key, draft) {
   const kept = drafts.set(key, draft);
@@ -264,15 +327,14 @@ function save() {
   if (previous !== key) drafts.drop(previous);
   slotKey = key;
   if (whole === original) return drafts.drop(key);
-  keep(key, draftOf(whole, before?.sent && before.text === whole));
+  keep(key, draftOf(whole, before?.sent && before.text === whole ? receiptOf(before) : {}));
 }
 
 function blobUrl(uri) {
   if (!blobs.has(uri)) {
     const [meta, data] = uri.split(",");
     try {
-      const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0));
-      blobs.set(uri, URL.createObjectURL(new Blob([bytes], { type: meta.slice(DATA.length, meta.indexOf(";")) })));
+      blobs.set(uri, URL.createObjectURL(new Blob([base64Bytes(data)], { type: meta.slice(DATA.length, meta.indexOf(";")) })));
     } catch {
       return null;
     }
@@ -410,8 +472,12 @@ function render() {
     searchCard(result);
   }
   checkName(result);
-  send.disabled = !repo || blocking.length > 0 || !nameOk();
-  send.title = !repo ? SAY.noRepo : blocking.length ? SAY.fix : nameOk() ? "" : SAY.name;
+  const creditSays = postbox && !signedIn ? CREDIT_SAY[creditProblem(credit.value.trim())] ?? "" : "";
+  $("credit-check").textContent = creditSays;
+  $("credit-check").hidden = !creditSays;
+  const already = sentText !== null && sentText === text();
+  send.disabled = sending || already || !repo || blocking.length > 0 || !nameOk() || Boolean(creditSays);
+  send.title = !repo ? SAY.noRepo : blocking.length ? SAY.fix : !nameOk() ? SAY.name : already ? SAY.box.already : creditSays;
   save();
 }
 
@@ -684,16 +750,102 @@ function copyAgain() {
   copy(whole).then(() => say(SAY.again), () => help(SAY.manual, page ? STEPS.edit : STEPS.create, whole));
 }
 
-function deliver() {
-  $("stale").hidden = true;
-  const whole = text();
+function markSent(whole, receipt = {}) {
+  slotKey = draftKey();
+  keep(slotKey, draftOf(whole, { sent: true, ...receipt }));
+}
+
+function viaGitHub(whole) {
+  outbox.hidden = true;
   if (page) {
     copyThenOpen(whole, `${repo}/edit/main/pages/${page}.md`, STEPS.edit);
   } else {
     copyThenOpen(whole, `${repo}/new/main/pages?filename=${encodeURIComponent(`${name.value}.md`)}`, STEPS.create);
   }
-  slotKey = draftKey();
-  keep(slotKey, draftOf(whole, true));
+  markSent(whole);
+}
+
+function showOutbox(lead, { pr = "", fallback = false, offerSignIn = false } = {}) {
+  one(".outbox-lead", outbox).textContent = lead;
+  $("outbox-sign-in").hidden = !offerSignIn;
+  $("outbox-pr").href = pr;
+  $("outbox-pr").hidden = !pr;
+  $("via-github").hidden = !fallback;
+  outbox.hidden = false;
+  outbox.scrollIntoView({ block: "nearest" });
+}
+
+function prove(proof) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL(PROOF_WORKER, import.meta.url), { type: "module" });
+    worker.addEventListener("message", ({ data }) => {
+      if (data.nonce === undefined) return say(SAY.box.proving(proofShare(data.tries, proof.bits)));
+      worker.terminate();
+      resolve(data.nonce);
+    });
+    worker.addEventListener("error", error => {
+      worker.terminate();
+      reject(error);
+    });
+    say(SAY.box.proving(0));
+    worker.postMessage(proof);
+  });
+}
+
+async function throughPostbox(whole, base) {
+  const issued = await fetch(postbox + POSTBOX_PATHS.challenge, { cache: "no-store", signal: AbortSignal.timeout(SEND_TIMEOUT) });
+  if (!issued.ok) return sendOutcome(issued.status, await issued.json().catch(() => ({})));
+  const proof = await issued.json();
+  const nonce = await prove(proof);
+  say(SAY.box.sending);
+  const request = sendRequest({ kind: page ? SEND_KINDS.edit : SEND_KINDS.new, page: page || name.value, name: signedIn ? "" : credit.value, base, text: whole, challenge: proof.challenge, nonce });
+  signedIn = readPass();
+  const headers = { "Content-Type": JSON_TYPE, ...(signedIn && { Authorization: BEARER + signedIn.pass }) };
+  const response = await fetch(postbox + POSTBOX_PATHS.send, { method: "POST", headers, body: JSON.stringify(request), signal: AbortSignal.timeout(SEND_TIMEOUT) });
+  return sendOutcome(response.status, await response.json().catch(() => ({})));
+}
+
+const AFTER = {
+  sent: async ({ pr, held, reviewer }, whole) => {
+    say("");
+    sentText = whole;
+    render();
+    const team = reviewer || SAY.box.team;
+    showOutbox(held ? SAY.box.held(team) : SAY.box.sent(team), { pr });
+    markSent(whole, { pr, landed: (await mediaFiles(whole)).text });
+  },
+  stale: ({ current }) => showStale(current),
+  refused: ({ message }) => say(message),
+  signIn: ({ message }) => {
+    say("");
+    showOutbox(message, { offerSignIn: true });
+  },
+  closed: ({ message }) => {
+    say("");
+    showOutbox(message, { fallback: true });
+  },
+  down: () => {
+    say("");
+    showOutbox(SAY.box.down, { fallback: true });
+  },
+};
+
+async function post(whole, base) {
+  sending = true;
+  send.disabled = true;
+  say(SAY.box.sending);
+  const outcome = await throughPostbox(whole, base).catch(() => DOWN);
+  sending = false;
+  render();
+  await AFTER[outcome.kind](outcome, whole);
+}
+
+function deliver(base = basis) {
+  $("stale").hidden = true;
+  outbox.hidden = true;
+  const whole = text();
+  if (postbox) return post(whole, base);
+  viaGitHub(whole);
 }
 
 function showStale(latest) {
@@ -715,6 +867,7 @@ async function refreshLive() {
 
 function sendToGitHub() {
   $("send-help").hidden = true;
+  outbox.hidden = true;
   const latest = live ?? original;
   if (page && latest !== basis) return showStale(latest);
   deliver();
@@ -835,6 +988,8 @@ function load(whole) {
 async function start() {
   $("editor-title").textContent = page ? SAY.editTitle : SAY.newTitle;
   $("name-field").hidden = Boolean(page);
+  showAccount();
+  if (postbox) send.textContent = SAY.box.button;
   settleDrafts();
   showDrafts();
   try {
@@ -859,8 +1014,10 @@ async function start() {
     return;
   }
   ready = true;
+  if (draft?.pr) sentText = draft.text;
   if (asked && !page) say(SAY.missing);
   else if (page && draft && draft.base !== original) say(SAY.moved);
+  else if (draft?.pr) showOutbox(SAY.sentBefore, { pr: draft.pr });
   else if (draft?.sent) say(SAY.sentBefore);
   else if (draft) say(SAY.restored);
   if (!repo) say(SAY.noRepo);
@@ -904,7 +1061,27 @@ name.addEventListener("input", () => { named = true; render(); });
 send.addEventListener("click", sendToGitHub);
 addEventListener("focus", refreshLive);
 setInterval(refreshLive, LIVE_REFRESH);
-$("stale-send").addEventListener("click", deliver);
+$("stale-send").addEventListener("click", () => deliver(fresh));
+$("via-github").addEventListener("click", () => viaGitHub(text()));
+credit.addEventListener("input", render);
+$("sign-in").addEventListener("click", signIn);
+$("outbox-sign-in").addEventListener("click", signIn);
+$("sign-out").addEventListener("click", () => {
+  keepPass(null);
+  showAccount();
+  say(SAY.box.signedOut);
+  render();
+});
+addEventListener("message", event => {
+  const found = postbox && passMessage(event, new URL(postbox).origin);
+  if (!found) return;
+  clearTimeout(signInTimer);
+  keepPass(found);
+  showAccount();
+  outbox.hidden = true;
+  say(SAY.box.signedIn(found.login));
+  render();
+});
 $("copy-again").addEventListener("click", copyAgain);
 $("stale-merge").addEventListener("click", startFromLive);
 $("reset").addEventListener("click", () => {
@@ -919,6 +1096,8 @@ $("reset").addEventListener("click", () => {
   closeAsk(null);
   $("stale").hidden = true;
   $("send-help").hidden = true;
+  outbox.hidden = true;
+  sentText = null;
   say("");
   showDrafts();
   if (page) render();

@@ -278,6 +278,7 @@ const NOTE = {
   unsent: "You have an unsent change to this page.",
   sent: "You sent a change to this page. It shows here once it is live.",
   live: "Your change is live.",
+  review: "See it on GitHub",
   resume: "Carry on",
   discard: "Throw it away",
   close: "Close",
@@ -305,7 +306,7 @@ async function draftNote() {
   const live = await liveSource(page);
   const banner = el("div", { className: "draft-note", role: "status" });
   article.before(banner);
-  if (live === draft.text) {
+  if (live === draft.text || live === draft.landed) {
     drafts.drop(page);
     banner.append(el("p", { textContent: NOTE.live }), el("button", { className: "plate", type: "button", textContent: NOTE.close, onclick: () => banner.remove() }));
     return;
@@ -313,6 +314,7 @@ async function draftNote() {
   const discard = () => { drafts.drop(page); banner.remove(); };
   banner.append(
     el("p", { textContent: draft.sent ? NOTE.sent : NOTE.unsent }),
+    ...(draft.pr ? [el("a", { className: "plate", href: draft.pr, target: "_blank", rel: "noopener", textContent: NOTE.review })] : []),
     el("a", { className: "plate", href: `${ROOT}edit/?page=${page}`, textContent: NOTE.resume }),
     el("button", { className: "plate", type: "button", textContent: NOTE.discard, onclick: discard }),
   );

@@ -1,19 +1,17 @@
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, basename } from "node:path";
-import { findPictures, mediaName, mediaType, MEDIA } from "../site/wikitext.js";
+import { findPictures, mediaName, mediaType, plainMarkdown, MEDIA, MEDIA_LINK } from "../site/wikitext.js";
 
 const OUT = process.env.PICTURES_SITE ?? "public";
 const SOURCE = "source";
 const KIB = 1024;
 const IMAGE = /!\[([^\]\n]*)\]\(([^)\s]+)/g;
-const FROM_PAGE = `../${MEDIA}/`;
-const MARKDOWN_SPECIAL = /[\\`*_{}[\]<>()#+!|&~]/g;
 const HEAD = ["Page", "Description", "Type", "Size", "Media file"];
 const NONE = "No page has pictures.";
 const UNKNOWN = "not a picture";
 
-const cell = text => text.replace(/\s+/g, " ").trim().replace(MARKDOWN_SPECIAL, "\\$&");
+const cell = text => plainMarkdown(text.replace(/\s+/g, " ").trim());
 const size = bytes => `${(bytes / KIB).toFixed(1)} KB`;
 const row = cells => `| ${cells.join(" | ")} |`;
 
@@ -28,7 +26,7 @@ function rowsOf(page, text) {
       rows.push([page, description, found.type, size(found.bytes), mediaName(hash, found.type)]);
     } else if (found) {
       rows.push([page, description, UNKNOWN, "", ""]);
-    } else if (target.startsWith(FROM_PAGE)) {
+    } else if (target.startsWith(MEDIA_LINK)) {
       const file = basename(target);
       const path = join(OUT, MEDIA, file);
       rows.push([page, description, mediaType(file) ?? UNKNOWN, existsSync(path) ? size(statSync(path).size) : "", file]);

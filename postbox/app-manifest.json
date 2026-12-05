@@ -1,0 +1,15 @@
+{
+  "name": "Skwd wiki postbox",
+  "url": "https://wiki.liixini.com/",
+  "redirect_url": "https://wiki.liixini.com/",
+  "callback_urls": ["https://postbox.wiki.liixini.com/auth/callback"],
+  "request_oauth_on_install": false,
+  "description": "Turns pages sent from the Skwd-wall wiki editor into pull requests, and lets senders sign in with GitHub for credit.",
+  "public": true,
+  "default_permissions": {
+    "contents": "write",
+    "pull_requests": "write",
+    "metadata": "read"
+  },
+  "default_events": []
+}
