@@ -50,7 +50,7 @@
         <button type="button" class="chip" id="add-sibling"></button>
       </div>
       <div class="source-wrap">
-        <textarea id="source" aria-label="The page text" spellcheck="true" placeholder="Write your page here." aria-autocomplete="list" aria-controls="link-list" aria-expanded="false"></textarea>
+        <textarea id="source" role="combobox" aria-label="The page text" spellcheck="true" placeholder="Write your page here." aria-autocomplete="list" aria-controls="link-list" aria-expanded="false"></textarea>
         <div class="mirror" aria-hidden="true"></div>
         <ul class="links" id="link-list" role="listbox" aria-label="Link to a page" hidden></ul>
       </div>
@@ -83,23 +83,30 @@
       <h2>Suggestions</h2>
       <ul class="suggestion-list"></ul>
     </section>
-    <div class="choices tabs" role="tablist" aria-label="Preview">
-      <button type="button" class="plate" role="tab" id="tab-page" aria-controls="panel-page" aria-selected="true">The page</button>
-      <button type="button" class="plate" role="tab" id="tab-side" aria-controls="panel-side" aria-selected="false" tabindex="-1">In the sidebar</button>
-      <button type="button" class="plate" role="tab" id="tab-search" aria-controls="panel-search" aria-selected="false" tabindex="-1">In search</button>
-    </div>
-    <div role="tabpanel" id="panel-page" aria-labelledby="tab-page">
-      <p class="look-label">This is how the page will look. Click any part to find it in your text.</p>
-      <div id="preview"></div>
-    </div>
-    <div role="tabpanel" id="panel-side" aria-labelledby="tab-side" hidden>
-      <p class="look-label">This is where the page sits in the list of all pages.</p>
-      <div class="placement"><nav class="nav" id="side-look" aria-label="All pages, with your page"></nav></div>
-      <label class="field after"><span>After</span><select id="after"></select></label>
-    </div>
-    <div role="tabpanel" id="panel-search" aria-labelledby="tab-search" hidden>
-      <p class="look-label">This is how the page shows in search results.</p>
-      <div class="results" id="search-look"></div>
+    <section class="guide" hidden>
+      <h2>What will your page answer?</h2>
+      <p>Type the question a reader would ask, the way they would ask it. Then pick the kind of page that fits.</p>
+      <p>The page, the sidebar and search previews show up here as soon as you pick.</p>
+    </section>
+    <div class="views">
+      <div class="choices tabs" role="tablist" aria-label="Preview">
+        <button type="button" class="plate" role="tab" id="tab-page" aria-controls="panel-page" aria-selected="true">The page</button>
+        <button type="button" class="plate" role="tab" id="tab-side" aria-controls="panel-side" aria-selected="false" tabindex="-1">In the sidebar</button>
+        <button type="button" class="plate" role="tab" id="tab-search" aria-controls="panel-search" aria-selected="false" tabindex="-1">In search</button>
+      </div>
+      <div role="tabpanel" id="panel-page" aria-labelledby="tab-page">
+        <p class="look-label">This is how the page will look. Click any part to find it in your text.</p>
+        <div id="preview"></div>
+      </div>
+      <div role="tabpanel" id="panel-side" aria-labelledby="tab-side" hidden>
+        <p class="look-label">This is where the page sits in the list of all pages.</p>
+        <div class="placement"><nav class="nav" id="side-look" aria-label="All pages, with your page"></nav></div>
+        <label class="field after"><span>After</span><select id="after"></select></label>
+      </div>
+      <div role="tabpanel" id="panel-search" aria-labelledby="tab-search" hidden>
+        <p class="look-label">This is how the page shows in search results.</p>
+        <div class="results" id="search-look"></div>
+      </div>
     </div>
   </section>
 </div>

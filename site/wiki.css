@@ -152,6 +152,8 @@ td{padding:var(--s3);border-bottom:1px solid var(--rule);color:var(--say)}
 .hint{margin:0;font-size:var(--t-xs);color:var(--muted)}
 .hint.bad{color:var(--text)}
 .similar h2{margin:var(--s2) 0;font-size:var(--t-sm);color:var(--muted)}
+.guide h2{margin:var(--s2) 0;font-size:var(--t-md)}
+.guide p{margin:var(--s2) 0;font-size:var(--t-sm);color:var(--muted)}
 .source-wrap{position:relative;display:flex;flex:1;min-height:var(--editor-min)}
 #source,.mirror{flex:1;margin:0;padding:var(--s4);font:400 var(--t-sm)/var(--lh-body) ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:break-word;overflow-y:auto;border:1px solid var(--edge)}
 #source{resize:none;color:var(--text);background:var(--surface)}

@@ -30,12 +30,15 @@ const KEY_NAMES = ["enter", "return", "space", "tab", "esc", "escape", "delete",
 const KEYS = new RegExp(`(?<![\\w*\`+])((?:(?:${Object.keys(KEY_MODS).join("|")})\\s*\\+\\s*)+)(${KEY_NAMES.join("|")})(?![\\w*\`])`, "gi");
 const KEY_GLUE = " + ";
 const LINK = /(?<!!)\[([^\]\n]*)\]\(([^)\s]+)\)/g;
+const DESTINATION = /\]\([^)]*\)/g;
+const BARE_URL = /https?:\/\/\S+/g;
 const PAGE_TARGET = /^(\.\.\/)?([\p{L}\p{N}-]+)(\/?)(#[^\s]*)?$/u;
 
 export const escape = text => String(text).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 export const slugify = text => text.toLowerCase().replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
 export const list = value => (value ?? "").split(LIST).map(item => item.trim()).filter(Boolean);
-export const lines = text => text.replace(/^﻿/, "").replace(/\r\n?/g, "\n").split("\n").map(line => line.replace(/\s+$/, ""));
+export const lf = text => text.replace(/\r\n?/g, "\n");
+export const lines = text => lf(text.replace(/^﻿/, "")).split("\n").map(line => line.replace(/\s+$/, ""));
 export const same = text => text.replace(/\.\.\./g, "…").replace(/'/g, "’").toLowerCase();
 
 export function fields(rows, first, fail) {
@@ -123,6 +126,11 @@ const bare = row => row.replace(/^﻿/, "").replace(/\s+$/, "");
 const keyOf = row => row.includes(COLON) ? row.slice(0, row.indexOf(COLON)).trim().toLowerCase() : "";
 const closing = rows => rows.findIndex((row, i) => i > 0 && bare(row) === RULE);
 
+export const broken = text => {
+  const rows = rowsOf(text);
+  return bare(rows[0] ?? "") === RULE && closing(rows) < 0;
+};
+
 export function header(text) {
   const rows = rowsOf(text);
   if (bare(rows[0] ?? "") !== RULE) return { head: "", body: text };
@@ -151,6 +159,7 @@ export function setField(head, key, value) {
   const rows = rowsOf(head || `${RULE}\n${RULE}\n\n`);
   const eol = rows[0].endsWith("\r\n") ? "\r\n" : "\n";
   const end = closing(rows);
+  if (end < 0) return head;
   const at = rows.findLastIndex((row, i) => i > 0 && i < end && keyOf(row) === key);
   const text = value.replace(/\s+/g, " ").trim();
   if (at < 0) {
@@ -300,11 +309,10 @@ export function nest(text, from, to, insert) {
   return { text: upgraded.slice(0, from + shift) + insert + upgraded.slice(to + shift), select: [end, end], raised };
 }
 
-function codeSpans(row) {
-  const spans = [];
-  for (const match of row.matchAll(/(`+)[^`]*?\1/g)) spans.push([match.index, match.index + match[0].length]);
-  return spans;
-}
+const spansOf = (row, pattern) => [...row.matchAll(pattern)].map(match => [match.index, match.index + match[0].length]);
+const codeSpans = row => spansOf(row, /(`+)[^`]*?\1/g);
+const linkSpans = row => [...spansOf(row, DESTINATION), ...spansOf(row, BARE_URL)];
+const hits = (spans, start, end) => spans.some(([from, to]) => start < to && end > from);
 
 function eachLine(text, visit) {
   const rows = text.split("\n");
@@ -312,9 +320,9 @@ function eachLine(text, visit) {
   let offset = 0;
   rows.forEach((row, i) => {
     if (!code.has(i)) {
-      const spans = codeSpans(row);
-      const plain = (start, end) => !spans.some(([from, to]) => start < to && end > from);
-      visit(row, i, offset, plain);
+      const code = codeSpans(row);
+      const links = linkSpans(row);
+      visit(row, i, offset, (start, end) => !hits(code, start, end), (start, end) => !hits(code, start, end) && !hits(links, start, end));
     }
     offset += row.length + 1;
   });
@@ -337,17 +345,17 @@ export const isCommand = line => !line.includes("\n") && !line.trim().startsWith
 
 export function tidy(text, pasted = "") {
   const found = [];
-  eachLine(text, (row, line, offset, plain) => {
+  eachLine(text, (row, line, offset, plain, prose) => {
     for (const match of row.matchAll(MENU_START)) {
       const end = menuPath(row, match.index);
       const before = row.slice(match.index, end);
-      if (end === match.index + MENU_ROOT.length || row.startsWith("**", end) || !plain(match.index, end)) continue;
+      if (end === match.index + MENU_ROOT.length || row.startsWith("**", end) || !prose(match.index, end)) continue;
       const after = `**${before.split(/\s*[>›]\s*/u).join(MENU_GLUE)}**`;
       found.push({ kind: "menu", line: line + 1, from: offset + match.index, to: offset + end, before, after });
     }
     for (const match of row.matchAll(KEYS)) {
       const end = match.index + match[0].length;
-      if (!plain(match.index, end)) continue;
+      if (!prose(match.index, end)) continue;
       const keys = [...match[1].split("+").map(part => part.trim()).filter(Boolean), match[2]];
       found.push({ kind: "keys", line: line + 1, from: offset + match.index, to: offset + end, before: match[0], after: keys.map(key => `**${keyName(key)}**`).join(KEY_GLUE) });
     }

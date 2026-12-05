@@ -1,10 +1,13 @@
 import {
-  markdown, read, article, slugify, same, header, values, setField, gap, lineCount, lineStart, orderAfter, tooLong, nameProblem,
+  markdown, read, article, slugify, same, lf, broken, header, values, setField, gap, lineCount, lineStart, orderAfter, tooLong, nameProblem,
   findPages, blockAt, separate, sibling, nest, tidy, isCommand, inFence, brokenLinks, changes, difference,
 } from "./wikitext.js";
 import { el, enhance, related, drafts, liveSource } from "./wiki.js";
 
 const NEW = "_template";
+const NEW_KEY = "new:";
+const UNNAMED = "untitled";
+const LIVE_REFRESH = 180000;
 const WAIT = 150;
 const MAX_URL = 8000;
 const LINK_LIMIT = 8;
@@ -14,6 +17,9 @@ const LINK_OPEN = /\[\[([^[\]\n]*)$/;
 const HELP = /\bhelp\b/i;
 const MARK = "​";
 const SAY = {
+  editTitle: "Edit this page",
+  newTitle: "Write a new page",
+  brokenHeader: "The page starts with --- but has no closing --- line. Add it before changing the fields.",
   restored: "Your unsent changes are back. Start over throws them away.",
   sentBefore: "You sent this change already. It shows on the wiki once it is accepted.",
   moved: "This page has changed on the wiki since you started. Check you are not undoing someone else's change, or press Start over to begin from the current page.",
@@ -24,7 +30,6 @@ const SAY = {
   name: "Give the file a name: lowercase words joined by dashes, not already used.",
   askFirst: "Type what your page will answer first.",
   started: "Your page is started. Write the In short line, then the page below it.",
-  checking: "Checking the page on the wiki…",
   copied: "Your page is copied and GitHub is open in a new tab.",
   filled: "GitHub is open in a new tab with your new page filled in.",
   manual: "Your page could not be copied by itself. Copy it from the box below with Ctrl C. GitHub is open in a new tab.",
@@ -108,9 +113,12 @@ const after = $("after");
 const params = new URLSearchParams(location.search);
 const asked = params.get("page") ?? "";
 const page = ids.includes(asked) ? asked : "";
-const draftId = page || NEW;
+const wanted = params.get("new") ?? "";
 const field = key => one(`[data-key="${key}"]`);
 let original = "";
+let basis = "";
+let live = null;
+let slotKey = null;
 let head = "";
 let ready = false;
 let named = false;
@@ -147,7 +155,20 @@ function fillFields() {
   $("ask-field").hidden = !door;
 }
 
+const locked = () => !head && broken(source.value);
+function freeKey(base, own) {
+  let key = base;
+  for (let n = 2; key !== own && drafts.get(key); n++) key = `${base}-${n}`;
+  return key;
+}
+
+const draftKey = () => page || freeKey(`${NEW_KEY}${name.value || UNNAMED}`, slotKey);
+
 function editField(event) {
+  if (locked()) {
+    fillFields();
+    return say(SAY.brokenHeader);
+  }
   const { key } = event.target.dataset;
   const value = event.target.value;
   const found = values(head);
@@ -167,12 +188,20 @@ function editField(event) {
   schedule();
 }
 
+function draftOf(whole, sent) {
+  return { base: basis, text: whole, ...(!page && { name: name.value, named }), ...(sent && { sent: true }) };
+}
+
 function save() {
   if (!ready) return;
   const whole = text();
-  if (whole === original) return drafts.drop(draftId);
-  const before = drafts.get(draftId);
-  drafts.set(draftId, { base: original, text: whole, ...(before?.sent && before.text === whole && { sent: true }) });
+  const key = draftKey();
+  const previous = slotKey ?? key;
+  const before = drafts.get(previous);
+  if (previous !== key) drafts.drop(previous);
+  slotKey = key;
+  if (whole === original) return drafts.drop(key);
+  drafts.set(key, draftOf(whole, before?.sent && before.text === whole));
 }
 
 function replace(from, to, insert) {
@@ -218,6 +247,11 @@ function tidyUp({ from, to, before, after: insert, kind }) {
 }
 
 const sorted = entries => entries.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+const neighboursIn = section => sorted(site.pages.filter(entry => entry.section === section && entry.id !== page));
+const orderIn = (section, index) => {
+  const list = neighboursIn(section);
+  return orderAfter(list.map(entry => entry.order), index ?? list.length - 1);
+};
 
 function placement(result) {
   const section = canon(site.sections, result.section);
@@ -233,7 +267,7 @@ function placement(result) {
       return link;
     })];
   }));
-  neighbours = sorted(others.filter(entry => entry.section === section));
+  neighbours = neighboursIn(section);
   const position = sorted([...neighbours, self]).indexOf(self) - 1;
   after.replaceChildren(el("option", { value: "-1", textContent: SAY.top(section ?? "") }), ...neighbours.map((entry, i) => el("option", { value: String(i), textContent: entry.title })));
   after.value = String(position);
@@ -436,12 +470,13 @@ function deliver() {
       help(SAY.filled, CLICKS.filled);
     }
   }
-  drafts.set(draftId, { base: original, text: whole, sent: true });
+  slotKey = draftKey();
+  drafts.set(slotKey, draftOf(whole, true));
 }
 
-function showStale(live) {
-  fresh = live;
-  const list = changes(original, live);
+function showStale(latest) {
+  fresh = latest;
+  const list = changes(basis, latest);
   const rows = list.slice(0, CHANGE_LIMIT).map(change => el("li", { className: change.added ? "added" : "removed" }, [el(change.added ? "ins" : "del", { textContent: change.text })]));
   const more = list.length > CHANGE_LIMIT ? [el("li", { className: "more", textContent: SAY.more(list.length - CHANGE_LIMIT) })] : [];
   $("stale-list").replaceChildren(...rows, ...more);
@@ -450,24 +485,30 @@ function showStale(live) {
   say("");
 }
 
-async function sendToGitHub() {
+async function refreshLive() {
+  if (!page || !ready) return;
+  const latest = await liveSource(page);
+  if (latest !== null) live = latest;
+}
+
+function sendToGitHub() {
   $("send-help").hidden = true;
-  if (page) {
-    say(SAY.checking);
-    const live = await liveSource(page);
-    if (live !== null && live !== original) return showStale(live);
-  }
+  const latest = live ?? original;
+  if (page && latest !== basis) return showStale(latest);
   deliver();
+  refreshLive();
 }
 
 function startFromLive() {
   const mine = source.value;
   const next = header(fresh);
-  const base = values(header(original).head);
+  const prior = values(header(basis).head);
   const edited = values(head);
-  const keys = new Set([...Object.keys(base), ...Object.keys(edited)]);
-  head = [...keys].filter(key => base[key] !== edited[key]).reduce((merged, key) => setField(merged, key, edited[key] ?? ""), next.head);
+  const keys = new Set([...Object.keys(prior), ...Object.keys(edited)]);
+  head = [...keys].filter(key => prior[key] !== edited[key]).reduce((merged, key) => setField(merged, key, edited[key] ?? ""), next.head);
   original = fresh;
+  basis = fresh;
+  live = fresh;
   replace(0, source.value.length, `${next.body.trimEnd()}\n\n${SAY.kept}\n\n${mine}`);
   fillFields();
   $("stale").hidden = true;
@@ -475,11 +516,24 @@ function startFromLive() {
   say(SAY.merged);
 }
 
+function settleDrafts() {
+  const old = drafts.get(NEW);
+  if (old) {
+    const kept = old.name || slugify(values(header(old.text ?? "").head).title) || UNNAMED;
+    drafts.set(freeKey(NEW_KEY + kept, null), { ...old, name: kept });
+    drafts.drop(NEW);
+  }
+  for (const id of drafts.list()) {
+    if (id.startsWith(NEW_KEY) && drafts.get(id)?.sent && ids.includes(id.slice(NEW_KEY.length))) drafts.drop(id);
+  }
+}
+
 function showDrafts() {
   const list = drafts.list().map(id => {
-    const draft = drafts.get(id);
-    const label = id === NEW ? SAY.newDraft(values(header(draft?.text ?? "").head).title || SAY.untitled) : site.pages.find(entry => entry.id === id)?.title ?? id;
-    return el("li", {}, [el("a", { href: id === NEW ? "./?new" : `./?page=${encodeURIComponent(id)}`, textContent: label })]);
+    const isNew = id.startsWith(NEW_KEY);
+    const label = isNew ? SAY.newDraft(values(header(drafts.get(id)?.text ?? "").head).title || SAY.untitled) : site.pages.find(entry => entry.id === id)?.title ?? id;
+    const href = isNew ? `./?new=${encodeURIComponent(id.slice(NEW_KEY.length))}` : `./?page=${encodeURIComponent(id)}`;
+    return el("li", {}, [el("a", { href, textContent: label })]);
   });
   one(".drafts-count").textContent = String(list.length);
   one(".drafts-list").replaceChildren(...list);
@@ -502,8 +556,14 @@ async function similar() {
   $("similar").hidden = !hits.length;
 }
 
+function showViews(on) {
+  one(".views").hidden = !on;
+  one(".guide").hidden = on;
+}
+
 function askFirst() {
   ready = false;
+  showViews(false);
   $("question").hidden = false;
   $("compose").hidden = true;
   $("question-text").focus();
@@ -519,14 +579,14 @@ function choose(key) {
   const kind = KINDS[key];
   const start = header(original);
   const section = (kind.help && site.sections.find(each => HELP.test(each))) || canon(site.sections, values(start.head).section) || site.sections[0];
-  const orders = site.pages.filter(entry => entry.section === section).map(entry => entry.order);
   const door = canon(site.doors, kind.door) ?? "";
-  const set = { title: question, ask: question, door, section, short: "", words: "", order: String(orderAfter(orders, orders.length - 1)) };
+  const set = { title: question, ask: question, door, section, short: "", words: "", order: String(orderIn(section)) };
   head = Object.entries(set).reduce((next, [each, value]) => setField(next, each, value), start.head);
   const target = site.pages.find(entry => entry.id === report);
   source.value = kind.body + (kind.help && target ? `${SAY.report(target.title, target.id)}\n` : "");
   $("question").hidden = true;
   $("compose").hidden = false;
+  showViews(true);
   ready = true;
   fillFields();
   render();
@@ -540,25 +600,32 @@ function jumpTo(at) {
 }
 
 function load(whole) {
-  const parts = header(whole);
+  const parts = header(lf(whole));
   head = parts.head;
   source.value = parts.body;
   fillFields();
 }
 
 async function start() {
-  $("editor-title").textContent = page ? "Edit this page" : "Write a new page";
+  $("editor-title").textContent = page ? SAY.editTitle : SAY.newTitle;
   $("name-field").hidden = Boolean(page);
+  settleDrafts();
   showDrafts();
   try {
-    const response = await fetch(`../source/${draftId}.md`);
+    const response = await fetch(`../source/${page || NEW}.md`, { cache: "no-store" });
     if (!response.ok) throw new Error(String(response.status));
-    original = await response.text();
+    original = lf(await response.text());
   } catch {
     say(SAY.offline);
     return;
   }
-  const draft = drafts.get(draftId);
+  const draft = page ? drafts.get(page) : wanted && drafts.get(NEW_KEY + wanted);
+  basis = draft?.base ?? original;
+  slotKey = draft ? (page || NEW_KEY + wanted) : null;
+  if (draft && !page) {
+    name.value = draft.name ?? wanted;
+    named = Boolean(draft.named);
+  }
   load(draft?.text ?? original);
   if (!page && !draft) {
     askFirst();
@@ -567,12 +634,14 @@ async function start() {
   }
   ready = true;
   if (asked && !page) say(SAY.missing);
-  else if (draft && draft.base !== original) say(SAY.moved);
+  else if (page && draft && draft.base !== original) say(SAY.moved);
   else if (draft?.sent) say(SAY.sentBefore);
   else if (draft) say(SAY.restored);
   if (!repo) say(SAY.noRepo);
+  showViews(true);
   render();
   jumpTo(params.get("at"));
+  refreshLive();
 }
 
 source.addEventListener("input", () => { schedule(); updateLinks(); showBlock(); });
@@ -592,11 +661,16 @@ source.addEventListener("scroll", () => { if (!links.hidden) showLinks(); });
 for (const input of document.querySelectorAll(".fields [data-key]")) input.addEventListener(input.tagName === "SELECT" ? "change" : "input", editField);
 name.addEventListener("input", () => { named = true; render(); });
 send.addEventListener("click", sendToGitHub);
+addEventListener("focus", refreshLive);
+setInterval(refreshLive, LIVE_REFRESH);
 $("stale-send").addEventListener("click", deliver);
 $("stale-merge").addEventListener("click", startFromLive);
 $("reset").addEventListener("click", () => {
-  drafts.drop(draftId);
+  drafts.drop(slotKey ?? draftKey());
+  slotKey = null;
+  basis = original;
   load(original);
+  name.value = "";
   named = false;
   pasted = "";
   $("stale").hidden = true;
@@ -646,8 +720,9 @@ one(".tabs").addEventListener("keydown", event => {
   selectTab(tabs[keys[event.key] % tabs.length]);
 });
 after.addEventListener("change", () => {
+  if (locked()) return say(SAY.brokenHeader);
   const index = Number(after.value);
-  head = setField(head, "order", String(orderAfter(neighbours.map(entry => entry.order), index)));
+  head = setField(head, "order", String(orderIn(canon(site.sections, values(head).section), index)));
   render();
   say(SAY.placed(neighbours[index]?.title));
 });

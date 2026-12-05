@@ -1,3 +1,5 @@
+import { lf } from "./wikitext.js";
+
 const ROOT = document.documentElement.dataset.root;
 const REPORT = document.documentElement.dataset.report;
 const STORE = "skwd-wiki:";
@@ -6,6 +8,7 @@ const LIMIT = 6;
 const WAIT = 120;
 const COPIED_FOR = 1600;
 const WORD = /[\p{L}\p{N}]{4,}/gu;
+const STOPWORDS = new Set(["with", "that", "your", "this", "from", "have", "what", "when", "where", "which", "there", "they", "them", "then", "than", "into", "does", "about", "want", "wont", "will", "just", "like", "some", "after", "before", "also", "only", "very", "been", "were", "would", "could", "should", "make", "page", "wiki"]);
 const style = getComputedStyle(document.documentElement);
 const narrow = matchMedia(`(max-width:${style.getPropertyValue("--narrow").trim()})`);
 
@@ -27,6 +30,9 @@ let engine;
 const pagefind = () => engine ??= import(url(`${ROOT}pagefind/pagefind.js`).href).then(async module => {
   await module.options({ baseUrl: path(ROOT) });
   return module;
+}).catch(error => {
+  engine = undefined;
+  throw error;
 });
 
 async function find(query) {
@@ -37,7 +43,7 @@ async function find(query) {
 
 export async function related(text, limit) {
   const engine = await pagefind();
-  const words = [...new Set(text.toLowerCase().match(WORD) ?? [])];
+  const words = [...new Set((text.toLowerCase().match(WORD) ?? []).filter(word => !STOPWORDS.has(word)))];
   const answers = await Promise.all(words.map(word => engine.search(word)));
   const scores = new Map();
   for (const result of answers.flatMap(answer => answer.results)) {
@@ -60,7 +66,7 @@ export const drafts = {
 export async function liveSource(id) {
   try {
     const response = await fetch(`${ROOT}source/${id}.md`, { cache: "no-store" });
-    return response.ok ? await response.text() : null;
+    return response.ok ? lf(await response.text()) : null;
   } catch {
     return null;
   }

@@ -4,7 +4,7 @@ import MarkdownIt from "markdown-it";
 import container from "markdown-it-container";
 import {
   header, setField, values, gap, orderAfter, tooLong, nameProblem, blocks, blockAt, separate, sibling, nest,
-  tidy, isCommand, brokenLinks, closest, changes, difference, inFence, markdown, read,
+  tidy, isCommand, lf, broken, brokenLinks, closest, changes, difference, inFence, markdown, read,
 } from "../site/wikitext.js";
 
 const HEAD = "---\ntitle: Old\nsection: Help\nzany:  kept as is\nwords: a b\n---\n\nBody\n";
@@ -174,4 +174,28 @@ test("editor ids reserved", async () => {
   const html = ["site/editor.html", "site/template.html"].map(file => readFileSync(file, "utf8")).join("");
   const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(ids.filter(id => !RESERVED_IDS.includes(id)), []);
+});
+
+test("tidy leaves link targets and bare URLs alone", () => {
+  assert.deepEqual(tidy("[x](https://a.b/?k=ctrl+c)"), []);
+  assert.deepEqual(tidy("Open https://a.b/?k=ctrl+c now"), []);
+  assert.deepEqual(tidy("[x](../a/?k=ctrl+c)"), []);
+  assert.equal(tidy("Press ctrl+c, see [x](https://a.b)").length, 1);
+});
+
+test("CRLF pages become LF", () => {
+  const page = lf("---\r\ntitle: A\r\nsection: Help\r\n---\r\n\r\nBody\r\n");
+  assert.equal(page, "---\ntitle: A\nsection: Help\n---\n\nBody\n");
+  const { head } = header(page);
+  assert.doesNotMatch(setField(head, "title", "B"), /\r/);
+  assert.equal(lf("a\rb"), "a\nb");
+});
+
+test("a header with no closing line is left alone", () => {
+  const text = "---\ntitle: A\n\nBody\n";
+  assert.equal(broken(text), true);
+  assert.equal(broken(HEAD), false);
+  assert.equal(broken("Body\n"), false);
+  assert.equal(setField(text, "section", "Help"), text);
+  assert.equal(header(text).head, "");
 });
