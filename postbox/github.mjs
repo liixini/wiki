@@ -19,6 +19,9 @@ const PAGE_LIMIT = 10;
 export const CLOSED = "closed";
 const MISSING = 404;
 const UNPROCESSABLE = 422;
+const GRAPHQL = "/graphql";
+const MERGE_METHOD = "MERGE";
+const AUTO_MERGE = "mutation($id: ID!, $method: PullRequestMergeMethod!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method }) { clientMutationId } }";
 const TOKEN_ACCESS = { contents: "write", pull_requests: "write", metadata: "read" };
 
 export class GitHubFailure extends Error {
@@ -106,6 +109,11 @@ export function github({ api, repo, appId, key, timeout, now }) {
 
   const pull = ({ title, head: from, body }) => request("POST", "/pulls", { body: { title, head: from, base: MAIN, body } });
 
+  async function autoMerge(nodeId) {
+    const answer = await call("POST", GRAPHQL, { auth: await accessToken(), body: { query: AUTO_MERGE, variables: { id: nodeId, method: MERGE_METHOD } } });
+    if (answer?.errors?.length) throw new GitHubFailure(UNPROCESSABLE, GRAPHQL);
+  }
+
   async function openPulls() {
     const mine = [];
     for (let page = 1; page <= PAGE_LIMIT; page++) {
@@ -119,6 +127,6 @@ export function github({ api, repo, appId, key, timeout, now }) {
   }
 
   return {
-    head, branchHead, file, blob, commit, branch, moveBranch, deleteBranch, pull, comment, closePull, pullState, openPulls, prefix: BRANCH_PREFIX,
+    head, branchHead, file, blob, commit, branch, moveBranch, deleteBranch, pull, autoMerge, comment, closePull, pullState, openPulls, prefix: BRANCH_PREFIX,
   };
 }

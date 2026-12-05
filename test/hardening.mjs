@@ -277,3 +277,10 @@ test("raw text beyond pictures and page caps is refused before parsing", async t
   assert.match(broken.body.message, /not a valid PNG/);
   assert.ok(Date.now() - started < 1500);
 });
+
+test("every postbox pull request asks GitHub to merge it once its gates pass", async t => {
+  const box = await startBox(t);
+  const sent = await send(box.url, edit());
+  assert.equal(sent.status, 200);
+  assert.deepEqual(box.fake.state.autoMerged, [{ id: `PR_${sent.body.number}`, method: "MERGE" }]);
+});
