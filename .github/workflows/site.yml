@@ -43,6 +43,8 @@ jobs:
           cache: npm
       - name: Install build tools
         run: npm ci
+      - name: Test the editor
+        run: npm test
       - name: Build the wiki
         run: npm run build
       - name: Validate built files

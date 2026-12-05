@@ -7,8 +7,8 @@ The manual for Skwd-wall version 2. Every page is one Markdown file in `pages/`.
 Nothing needs installing, and you need no account until you send your change.
 
 - To change a page, press **Edit this page** at the bottom of it. To add one, press **Write a new page** on the home page.
-- The wiki's editor opens: the page's text on the left, and on the right the page exactly as it will look, updating as you type. Mistakes are listed beside the preview in plain words.
-- When it looks right, press **Send to GitHub**. GitHub opens; sign in or create a free account, then press **Commit changes…** and **Propose changes**. For an edit, your text is already copied: select everything in GitHub's editor and paste over it.
+- The wiki's editor opens: fields for the title and the other header lines, the page's text below them, and on the right the page exactly as it will look, updating as you type. The other tabs show where the page sits in the sidebar and how it shows in search. Mistakes and tidying suggestions are listed beside the preview in plain words.
+- When it looks right, press **Send to GitHub**. GitHub opens; sign in or create a free account, then press **Commit changes…**, **Propose changes** and **Create pull request**. For an edit, your text is already copied: select everything in GitHub's editor and paste over it.
 
 Each page starts with header lines. `title`, `section` and `short` are required; `pages/_template.md` explains the rest. Below the header is plain Markdown.
 
@@ -28,6 +28,8 @@ npm start
 ```
 
 and open <http://localhost:1414>.
+
+`npm test` checks the editor's text handling, including that every page in `pages/` survives the editor unchanged.
 
 ## Publishing
 

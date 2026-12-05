@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs && pagefind --site public",
-    "start": "npm run build && pagefind --site public --serve"
+    "start": "npm run build && pagefind --site public --serve",
+    "test": "node --test test/*.mjs"
   },
   "devDependencies": {
     "markdown-it": "14.1.0",
