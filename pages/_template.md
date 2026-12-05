@@ -41,6 +41,8 @@ Steps that differ per desktop go in desktop blocks, and steps that differ per Li
 
 A block inside another block needs fewer colons than the outer one: write the outer one as `::::desktop KDE Plasma` and close it with `::::`, and keep `:::` for the block inside. The build tells you if this is wrong.
 
+When there is more than one way to do the same thing, put each way in a tab block: `:::tab Imperative`, its steps, and a `:::` line. Readers see the first tab until they pick another, and the wiki remembers their pick. Tabs usually sit inside a desktop or linux block, so the colons grow outwards: `:::tab` inside `::::linux Nix` inside `:::::desktop KDE Plasma`. The editor's **Split into tabs** button does this for you.
+
 In `section:` and `door:`, three dots and a straight apostrophe are fine; they match "…" and "’" in `site.txt`.
 
 > A line starting with > becomes a note.

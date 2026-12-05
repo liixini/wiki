@@ -5,6 +5,7 @@ import container from "markdown-it-container";
 import {
   header, setField, values, gap, orderAfter, tooLong, nameProblem, blocks, blockAt, separate, sibling, nest,
   tidy, isCommand, lf, broken, brokenLinks, closest, changes, difference, inFence, markdown, read,
+  canSeparate, canSplit, splitTabs, tabKey, tabStep,
 } from "../site/wikitext.js";
 
 const HEAD = "---\ntitle: Old\nsection: Help\nzany:  kept as is\nwords: a b\n---\n\nBody\n";
@@ -198,4 +199,81 @@ test("a header with no closing line is left alone", () => {
   assert.equal(broken("Body\n"), false);
   assert.equal(setField(text, "section", "Help"), text);
   assert.equal(header(text).head, "");
+});
+
+const WAYS = ["First way", "Second way"];
+const PLASMA = "::::desktop KDE Plasma\nIntro\n:::linux Arch\n- A.\n:::\n\n:::linux Nix\n```\nnix profile install x\n```\n:::\nOutro\n::::\n";
+
+test("tab blocks render", () => {
+  const html = markdown(MarkdownIt, container).render(":::tab Imperative\n- Run it.\n:::\n", { ids: new Set() });
+  assert.match(html, /^<section class="option" data-kind="tab" data-label="Imperative"><h3 class="option-name">Imperative<\/h3>\n<ul>/);
+  assert.match(html, /<\/ul>\n<\/section>\n$/);
+});
+
+test("three levels nest", () => {
+  const text = ":::::desktop KDE Plasma\n::::linux Nix\n:::tab Imperative\n- Run.\n:::\n::::\n:::::\n";
+  assert.deepEqual(blocks(text).map(block => [block.kind, block.info, block.parent?.info ?? null]), [
+    ["desktop", "KDE Plasma", null], ["linux", "Nix", "KDE Plasma"], ["tab", "Imperative", "Nix"],
+  ]);
+  const html = markdown(MarkdownIt, container).render(text, { ids: new Set() });
+  assert.equal(html.match(/<section class="option"/g).length, 3);
+  assert.match(html, /data-kind="tab"[^]*<\/section>\n<\/section>\n<\/section>\n$/);
+});
+
+test("tab insert raises two", () => {
+  const at = PLASMA.indexOf("```\nnix");
+  const { text, raised } = nest(PLASMA, at, at, ":::tab A\n:::\n");
+  assert.deepEqual(raised, [{ names: "Nix", colons: 4 }, { names: "KDE Plasma", colons: 5 }]);
+  assert.match(text, /^:::::desktop KDE Plasma\n/);
+  assert.match(text, /\n::::linux Nix\n:::tab A\n:::\n```/);
+  assert.match(text, /\n::::\nOutro\n:::::\n$/);
+});
+
+test("split moves content", () => {
+  const nix = blockAt(PLASMA, PLASMA.indexOf("nix profile"));
+  const { text, select, raised } = splitTabs(PLASMA, nix, WAYS, "- Steps.");
+  assert.equal(text, PLASMA.replace(":::linux Nix\n```\nnix profile install x\n```\n:::\nOutro\n::::", "::::linux Nix\n:::tab First way\n```\nnix profile install x\n```\n:::\n\n:::tab Second way\n- Steps.\n:::\n::::\nOutro\n:::::").replace("::::desktop", ":::::desktop"));
+  assert.equal(text.slice(...select), "First way");
+  assert.deepEqual(raised.map(each => each.colons), [4, 5]);
+});
+
+test("split nested content", () => {
+  const plasma = blocks(PLASMA)[0];
+  const { text } = splitTabs(PLASMA, plasma, WAYS, "- Steps.");
+  assert.match(text, /^:::::desktop KDE Plasma\n::::tab First way\nIntro\n:::linux Arch\n/);
+  assert.match(text, /\nOutro\n::::\n\n::::tab Second way\n- Steps.\n::::\n:::::\n$/);
+});
+
+test("split empty block", () => {
+  const empty = ":::linux Nix\n:::\n";
+  const { text, select } = splitTabs(empty, blocks(empty)[0], WAYS, "- Steps.");
+  assert.equal(text, "::::linux Nix\n:::tab First way\n- Steps.\n:::\n\n:::tab Second way\n- Steps.\n:::\n::::\n");
+  assert.equal(text.slice(...select), "First way");
+});
+
+test("tab sibling", () => {
+  const text = "::::linux Nix\n:::tab Imperative\n- Run.\n:::\n::::\n";
+  const tab = blockAt(text, text.indexOf("- Run."));
+  const { text: next, select } = sibling(text, tab, "Tab name", "- Steps.");
+  assert.equal(next, "::::linux Nix\n:::tab Imperative\n- Run.\n:::\n\n:::tab Tab name\n- Steps.\n:::\n::::\n");
+  assert.equal(next.slice(...select), "Tab name");
+});
+
+test("tab bar choices", () => {
+  const text = ":::linux Arch, Fedora\n- A.\n:::\n\n::::linux Nix\n:::tab One, two\n- B.\n:::\n::::\n";
+  const [arch, nix, tab] = blocks(text);
+  assert.deepEqual([canSeparate(arch), canSeparate(nix), canSeparate(tab)], [true, false, false]);
+  assert.deepEqual([canSplit(text, arch), canSplit(text, nix), canSplit(text, tab)], [true, false, false]);
+  assert.equal(canSplit(":::linux Nix\n- A.\n", blocks(":::linux Nix\n- A.\n")[0]), false);
+});
+
+test("tab remember key", () => {
+  assert.equal(tabKey(["Imperative", "Declarative"]), "tab:Declarative|Imperative");
+  assert.equal(tabKey(["Declarative", "Imperative"]), tabKey(["Imperative", "Declarative"]));
+  assert.notEqual(tabKey(["GUI", "Terminal"]), tabKey(["Imperative", "Declarative"]));
+});
+
+test("tab arrow keys", () => {
+  assert.deepEqual(["ArrowRight", "ArrowLeft", "Home", "End", "Enter"].map(key => tabStep(key, 0, 3)), [1, 2, 0, 2, null]);
+  assert.equal(tabStep("ArrowRight", 2, 3), 0);
 });

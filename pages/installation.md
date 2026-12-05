@@ -41,11 +41,40 @@ sudo dnf5 copr enable piixini/skwd-wall-v2 && sudo rpm-ostree install skwd-wall-
 Restart the computer afterwards.
 :::
 
-:::linux Nix
+::::linux Nix
+:::tab Imperative
 ```
 nix profile install github:liixini/skwd-wall/nix#default
 ```
+
+If Nix says flakes are not turned on, use this line instead:
+
+```
+nix --extra-experimental-features 'nix-command flakes' profile install github:liixini/skwd-wall/nix#default
+```
 :::
+
+:::tab Declarative
+This needs a NixOS setup that uses a flake and passes `inputs` to your modules through `specialArgs`.
+
+- Add this line to your `flake.nix`, next to your other inputs:
+
+```
+inputs.skwd-wall.url = "github:liixini/skwd-wall/nix";
+```
+
+- Add this to your `configuration.nix`, then rebuild your system:
+
+```
+{ inputs, ... }: {
+  imports = [ inputs.skwd-wall.nixosModules.default ];
+  services.skwd-deck.enable = true;
+}
+```
+
+This already starts the wallpaper service, so you can skip **Start the wallpaper service** below.
+:::
+::::
 
 ## Start the wallpaper service
 

@@ -40,7 +40,7 @@ hl.bind("SUPER + W", hl.dsp.exec_cmd("skwd-wall-v2"))
 ```
 :::
 
-::::desktop KDE Plasma
+:::::desktop KDE Plasma
 Install the plugin. Paste the line for your Linux version into the Terminal app.
 
 :::linux Arch, CachyOS, Manjaro
@@ -59,14 +59,26 @@ sudo dnf install skwd-paper-plasma
 The plugin is already in the Bazzite install line.
 :::
 
-:::linux Nix
+::::linux Nix
+:::tab Imperative
 ```
 nix profile install github:liixini/skwd-wall/nix#skwd-paper-plasma
 ```
 :::
 
-Then open Skwd-wall from the app menu, or give it a key in Plasma's shortcut settings.
+:::tab Declarative
+Add this to your `configuration.nix`, then rebuild your system. It builds on the Declarative setup from [Installation](../installation/), with `pkgs` added to the first line:
+
+```
+{ inputs, pkgs, ... }: {
+  services.skwd-deck.extraPackages = [ inputs.skwd-wall.packages.${pkgs.stdenv.hostPlatform.system}.skwd-paper-plasma ];
+}
+```
+:::
 ::::
+
+Then open Skwd-wall from the app menu, or give it a key in Plasma's shortcut settings.
+:::::
 
 :::desktop Sway, COSMIC, Mango, labwc
 - Nothing to set up. Open Skwd-wall from the app menu.

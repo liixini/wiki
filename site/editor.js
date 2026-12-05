@@ -1,8 +1,8 @@
 import {
   markdown, read, article, slugify, same, lf, broken, header, values, setField, gap, lineCount, lineStart, orderAfter, tooLong, nameProblem,
-  findPages, blockAt, separate, sibling, nest, tidy, isCommand, inFence, brokenLinks, changes, difference, stash, unstash, shelve, pictureLine,
+  findPages, blockAt, separate, sibling, nest, canSeparate, canSplit, splitTabs, tabStep, tidy, isCommand, inFence, brokenLinks, changes, difference, stash, unstash, shelve, pictureLine,
   lostPictures, findPictures, pictureProblems, pictureKind, gifFrames, webpAnimated, stripWebp, youtube, badVideos, plainVideos, pngAnimated, ownLine, withoutData,
-  PICTURE_LIMITS, PICTURE_SAY,
+  PICTURE_LIMITS, PICTURE_SAY, TAB,
 } from "./wikitext.js";
 import { el, enhance, related, drafts, liveSource } from "./wiki.js";
 
@@ -55,6 +55,9 @@ const SAY = {
   more: count => `And ${count} more lines.`,
   placed: title => title ? `Placed after ${title}.` : "Placed at the top.",
   inBlock: names => `You are in the steps for ${names}.`,
+  inTab: name => `You are in the ${name} tab.`,
+  ways: ["First way", "Second way"],
+  split: "The steps are in the first tab now. Type its name, then name the second tab and write its steps.",
   ownSteps: name => `${name} has its own steps now. Write them where the text is selected.`,
   named: "Type the name, then its steps.",
   raised: ({ names, colons }) => `The ${names} block now opens and closes with ${colons} colons, so the new block fits inside it.`,
@@ -80,8 +83,8 @@ const SAY = {
   tidy: "Tidy",
   fixIt: "Fix it",
   suggest: { menu: "Show this menu path in bold:", keys: "Show these keys in bold:", command: "Show this as a command with a Copy button:" },
-  add: { desktop: "Add a desktop", linux: "Add a Linux version" },
-  prompt: { desktop: "Desktop name", linux: "Linux version" },
+  add: { desktop: "Add a desktop", linux: "Add a Linux version", tab: "Add a tab" },
+  prompt: { desktop: "Desktop name", linux: "Linux version", tab: "Tab name" },
   step: name => `- Steps for ${name}.`,
   emptyStep: "- The steps go here.",
   report: (title, id) => `If none of this helps, see [${title}](../${id}/).`,
@@ -116,6 +119,7 @@ const INSERTS = {
   command: "\n```\ncommand here\n```\n\n",
   note: "\n> A note for the reader.\n\n",
   desktop: "\n:::desktop Niri\n- Steps for Niri.\n:::\n\n:::desktop KDE Plasma\n- Steps for KDE Plasma.\n:::\n\n",
+  tabs: "\n:::tab First way\n- Steps for the first way.\n:::\n\n:::tab Second way\n- Steps for the second way.\n:::\n\n",
 };
 const KINDS = {
   how: { door: "How do I…", body: "- First step.\n- Next step.\n- Last step.\n" },
@@ -142,6 +146,7 @@ const links = $("link-list");
 const menu = $("give-menu");
 const giveOwn = $("give-own");
 const after = $("after");
+const viewTabs = one(".tabs");
 const askBar = $("ask-bar");
 const askInput = $("ask-input");
 const pictureFile = $("picture-file");
@@ -423,8 +428,10 @@ function showBlock() {
   current = ready ? blockAt(source.value, source.selectionStart) : null;
   $("block-bar").hidden = !current;
   if (!current) return closeMenu();
-  $("block-name").textContent = SAY.inBlock(current.info || SAY.untitled);
-  giveOwn.hidden = current.names.length < 2;
+  const names = current.info || SAY.untitled;
+  $("block-name").textContent = current.kind === TAB ? SAY.inTab(names) : SAY.inBlock(names);
+  giveOwn.hidden = !canSeparate(current);
+  $("split-tabs").hidden = !canSplit(source.value, current);
   $("add-sibling").textContent = SAY.add[current.kind];
 }
 
@@ -455,6 +462,14 @@ function addSibling() {
   if (!block) return;
   apply(sibling(source.value, block, SAY.prompt[block.kind], SAY.emptyStep));
   say(SAY.named);
+}
+
+function splitIntoTabs() {
+  const block = blockAt(source.value, source.selectionStart);
+  if (!block || !canSplit(source.value, block)) return;
+  const result = splitTabs(source.value, block, SAY.ways, SAY.emptyStep);
+  apply(result);
+  say([SAY.split, ...result.raised.map(SAY.raised)].join(" "));
 }
 
 function ask(label, value) {
@@ -622,7 +637,7 @@ const LINK_KEYS = {
 };
 
 function selectTab(tab) {
-  for (const each of document.querySelectorAll('[role="tab"]')) {
+  for (const each of viewTabs.querySelectorAll('[role="tab"]')) {
     const chosen = each === tab;
     each.setAttribute("aria-selected", String(chosen));
     each.tabIndex = chosen ? 0 : -1;
@@ -924,6 +939,7 @@ $("ask-cancel").addEventListener("click", () => closeAsk(null));
 askInput.addEventListener("keydown", event => { if (event.key === "Escape") closeAsk(null); });
 giveOwn.addEventListener("click", () => (menu.hidden ? openMenu() : closeMenu()));
 $("add-sibling").addEventListener("click", addSibling);
+$("split-tabs").addEventListener("click", splitIntoTabs);
 menu.addEventListener("keydown", event => {
   const items = [...menu.children];
   const at = items.indexOf(document.activeElement);
@@ -939,17 +955,16 @@ menu.addEventListener("keydown", event => {
   keys[event.key]();
 });
 one(".give").addEventListener("focusout", event => { if (!event.currentTarget.contains(event.relatedTarget)) closeMenu(); });
-one(".tabs").addEventListener("click", event => {
+viewTabs.addEventListener("click", event => {
   const tab = event.target.closest('[role="tab"]');
   if (tab) selectTab(tab);
 });
-one(".tabs").addEventListener("keydown", event => {
-  const tabs = [...document.querySelectorAll('[role="tab"]')];
-  const at = tabs.indexOf(document.activeElement);
-  const keys = { ArrowRight: at + 1, ArrowLeft: at - 1 + tabs.length, Home: 0, End: tabs.length - 1 };
-  if (!(event.key in keys)) return;
+viewTabs.addEventListener("keydown", event => {
+  const tabs = [...viewTabs.querySelectorAll('[role="tab"]')];
+  const next = tabStep(event.key, tabs.indexOf(document.activeElement), tabs.length);
+  if (next === null) return;
   event.preventDefault();
-  selectTab(tabs[keys[event.key] % tabs.length]);
+  selectTab(tabs[next]);
 });
 after.addEventListener("change", () => {
   if (locked()) return say(SAY.brokenHeader);
