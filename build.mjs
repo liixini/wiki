@@ -1,86 +1,39 @@
-import { readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync, cpSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync, cpSync, copyFileSync } from "node:fs";
 import { join, basename } from "node:path";
 import MarkdownIt from "markdown-it";
 import container from "markdown-it-container";
+import { RESERVED_PAGES, escape, slugify, list, lines, fields, markdown, read, article } from "./site/wikitext.js";
 
 const PAGES = "pages";
 const SITE = "site";
 const OUT = "public";
-const LIST = ";";
-const REQUIRED = ["title", "section", "short"];
-const CHOICES = ["desktop", "linux"];
-const RESERVED_IDS = ["q", "results", "content"];
-const RESERVED_PAGES = ["pagefind", "fonts", "404"];
 const HOME = "index";
+const TEMPLATE = "_template.md";
+const REPO = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/;
+const BASE = /^\/([\w.-]+\/)*$/;
+const VENDOR = {
+  "markdown-it.min.js": "node_modules/markdown-it/dist/markdown-it.min.js",
+  "markdown-it-container.min.js": "node_modules/markdown-it-container/dist/markdown-it-container.min.js",
+};
 
 const errors = [];
-const fail = (file, line, message) => errors.push(`${file}:${line}: ${message}`);
-
-const escape = text => String(text).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const slugify = text => text.toLowerCase().replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
-const same = text => text.replace(/\.\.\./g, "…").replace(/'/g, "’").toLowerCase();
-const list = value => (value ?? "").split(LIST).map(item => item.trim()).filter(Boolean);
-const lines = text => text.replace(/^﻿/, "").replace(/\r\n?/g, "\n").split("\n").map(line => line.replace(/\s+$/, ""));
-
-function fields(file, rows, first) {
-  const found = {};
-  rows.forEach((row, i) => {
-    if (!row.trim()) return;
-    const colon = row.indexOf(":");
-    if (colon < 0) return fail(file, first + i, `"${row.trim()}" needs a name and a colon, like title: My page`);
-    found[row.slice(0, colon).trim().toLowerCase()] = { value: row.slice(colon + 1).trim(), line: first + i };
-  });
-  return found;
-}
-
-function page(file, text) {
-  const rows = lines(text);
-  if (rows[0] !== "---") return fail(file, 1, "the page must start with a --- line"), null;
-  const end = rows.indexOf("---", 1);
-  if (end < 0) return fail(file, 1, "the header has no closing --- line"), null;
-  return { fields: fields(file, rows.slice(1, end), 2), body: rows.slice(end + 1).join("\n") };
-}
-
-function pick(options, value, file, field, name) {
-  const match = options.find(option => same(option) === same(value));
-  if (!match) fail(file, field.line, `${name} "${value}" is not one of: ${options.join(", ")}`);
-  return match ?? value;
-}
-
-function markdown() {
-  const md = new MarkdownIt({ html: false, linkify: true, typographer: true });
-  for (const kind of CHOICES) {
-    md.use(container, kind, {
-      render: (tokens, i) => {
-        const name = tokens[i].info.trim().slice(kind.length).trim();
-        return tokens[i].nesting === 1
-          ? `<section class="option" data-kind="${kind}" data-label="${escape(name)}"><h3 class="option-name">${escape(name)}</h3>\n`
-          : "</section>\n";
-      },
-    });
-  }
-  md.renderer.rules.heading_open = (tokens, i, options, env) => {
-    const base = slugify(tokens[i + 1].content) || "section";
-    let id = base;
-    for (let n = 2; env.ids.has(id); n++) id = `${base}-${n}`;
-    env.ids.add(id);
-    return `<${tokens[i].tag} id="${id}">`;
-  };
-  return md;
-}
+const failIn = file => (line, message) => errors.push(`${file}:${line}: ${message}`);
 
 function readSite() {
-  const found = fields("site.txt", lines(readFileSync("site.txt", "utf8")), 1);
+  const fail = failIn("site.txt");
+  const found = fields(lines(readFileSync("site.txt", "utf8")), 1, fail);
   const value = name => found[name]?.value ?? "";
-  if (!value("title")) fail("site.txt", 1, "site.txt needs a title: line");
-  if (!list(value("sections")).length) fail("site.txt", 1, "site.txt needs a sections: line");
+  if (!value("title")) fail(1, "site.txt needs a title: line");
+  if (!list(value("sections")).length) fail(1, "site.txt needs a sections: line");
   const repository = process.env.GITHUB_REPOSITORY ?? "";
   const name = repository.split("/")[1];
+  const repo = value("repo") || (repository ? `https://github.com/${repository}` : "");
   const base = value("base") || (name ? (name.endsWith(".github.io") ? "/" : `/${name}/`) : "/");
-  const edit = value("edit") || (repository ? `https://github.com/${repository}/edit/main/pages/` : "");
+  if (repo && !REPO.test(repo)) fail(found.repo?.line ?? 1, "repo: must look like https://github.com/owner/name");
+  if (!BASE.test(base)) fail(found.base?.line ?? 1, "base: must be a path like / or /wiki/");
   return {
     title: value("title"), tagline: value("tagline"), sections: list(value("sections")), doors: list(value("doors")),
-    report: slugify(value("report")), description: value("description") || value("tagline"), base, edit,
+    report: slugify(value("report")), description: value("description") || value("tagline"), base, repo,
   };
 }
 
@@ -88,17 +41,11 @@ function readPages(site, md) {
   return readdirSync(PAGES).filter(name => name.endsWith(".md") && !name.startsWith("_")).map(name => {
     const file = join(PAGES, name);
     const id = basename(name, ".md");
-    if (RESERVED_PAGES.includes(id) || slugify(id) !== id) fail(file, 1, `rename the file: use lowercase words joined by dashes, and not ${RESERVED_PAGES.join(", ")}`);
-    const parsed = page(file, readFileSync(file, "utf8"));
-    if (!parsed) return null;
-    const { fields: found, body } = parsed;
-    const value = key => found[key]?.value ?? "";
-    for (const key of REQUIRED) if (!value(key)) fail(file, 1, `the header needs a ${key}: line`);
-    const section = found.section ? pick(site.sections, value("section"), file, found.section, "section") : "";
-    const door = found.door ? pick(site.doors, value("door"), file, found.door, "door") : "";
-    const html = md.render(body, { ids: new Set(RESERVED_IDS) });
-    if (/<p>:{3,}/.test(html)) fail(file, 1, "a ::: block is not closed properly. A block inside another block needs fewer colons than the outer one");
-    return { id, file, title: value("title"), section, short: value("short"), door, ask: value("ask") || value("title"), words: value("words"), order: Number(value("order")) || 0, html };
+    const fail = failIn(file);
+    if (RESERVED_PAGES.includes(id) || slugify(id) !== id) fail(1, `rename the file: use lowercase words joined by dashes, and not ${RESERVED_PAGES.join(", ")}`);
+    const source = readFileSync(file, "utf8");
+    const page = read(source, site, md, fail);
+    return page && { ...page, id, source };
   }).filter(Boolean);
 }
 
@@ -139,9 +86,9 @@ function write(path, html) {
 }
 
 const site = readSite();
-const md = markdown();
+const md = markdown(MarkdownIt, container);
 const pages = ordered(site, readPages(site, md));
-if (site.report && !pages.some(page => page.id === site.report)) fail("site.txt", 1, `report: names a page that does not exist: ${site.report}`);
+if (site.report && !pages.some(page => page.id === site.report)) failIn("site.txt")(1, `report: names a page that does not exist: ${site.report}`);
 if (errors.length) {
   console.error(`The wiki could not be built:\n${errors.join("\n")}`);
   process.exit(1);
@@ -149,14 +96,21 @@ if (errors.length) {
 
 const template = readFileSync(join(SITE, "template.html"), "utf8");
 rmSync(OUT, { recursive: true, force: true });
-cpSync(SITE, OUT, { recursive: true, filter: source => !source.endsWith("template.html") });
+const FRAGMENTS = ["template.html", "editor.html"];
+cpSync(SITE, OUT, { recursive: true, filter: source => !FRAGMENTS.some(name => source.endsWith(name)) });
+mkdirSync(join(OUT, "vendor"), { recursive: true });
+for (const [name, source] of Object.entries(VENDOR)) copyFileSync(source, join(OUT, "vendor", name));
+mkdirSync(join(OUT, "source"), { recursive: true });
+copyFileSync(join(PAGES, TEMPLATE), join(OUT, "source", TEMPLATE));
+for (const page of pages) writeFileSync(join(OUT, "source", `${page.id}.md`), page.source);
 
-const base = { site: escape(site.title), tagline: escape(site.tagline), report: escape(site.report), base: "" };
+const base = { site: escape(site.title), tagline: escape(site.tagline), report: escape(site.report), repo: escape(site.repo), base: "", scripts: "" };
 const home = `<div class="doors">${doors(site, pages, "./")}</div>`;
+const contribute = root => `<p class="contribute"><a href="${root}edit/?new">Write a new page</a></p>`;
 
 write("", fill(template, {
   ...base, root: "./", title: escape(site.title), description: escape(site.description), nav: nav(site, pages, HOME, "./"), kind: "home",
-  body: `<h1>Find an answer</h1><p class="lead">Type above, or pick the kind of help you need.</p>${home}`,
+  body: `<h1>Find an answer</h1><p class="lead">Type above, or pick the kind of help you need.</p>${home}${contribute("./")}`,
 }));
 
 writeFileSync(join(OUT, "404.html"), fill(template, {
@@ -165,17 +119,17 @@ writeFileSync(join(OUT, "404.html"), fill(template, {
   body: `<h1>That page is not here</h1><p class="lead">It may have moved. Search above, or pick the kind of help you need.</p>${home}`,
 }));
 
+const siteData = JSON.stringify({ sections: site.sections, doors: site.doors, pages: pages.map(page => page.id) }).replace(/</g, "\\u003c");
+write("edit", fill(template, {
+  ...base, root: "../", title: `Edit · ${escape(site.title)}`, description: escape(site.description), nav: nav(site, pages, "", "../"), kind: "editor-page",
+  scripts: `<script src="../vendor/markdown-it.min.js" defer></script><script src="../vendor/markdown-it-container.min.js" defer></script><script type="module" src="../editor.js"></script>`,
+  body: readFileSync(join(SITE, "editor.html"), "utf8").replace("{{site_data}}", siteData),
+}));
+
 pages.forEach((page, index) => {
-  const edit = site.edit ? `<a class="edit" href="${escape(site.edit)}${page.id}.md">Edit this page</a>` : "";
   write(page.id, fill(template, {
     ...base, root: "../", title: `${escape(page.title)} · ${escape(site.title)}`, description: escape(page.short), nav: nav(site, pages, page.id, "../"), kind: "page",
-    body: `<article data-pagefind-body>
-      <p class="crumbs">Home › <span data-pagefind-meta="section">${escape(page.section)}</span></p>
-      <h1>${escape(page.title)}</h1>
-      <div class="short"><small>In short</small><p data-pagefind-meta="short" data-pagefind-weight="5">${escape(page.short)}</p></div>
-      <span class="words" data-pagefind-weight="3" aria-hidden="true">${escape(page.words)}</span>
-      ${page.html}
-    </article>${turn(pages, index, "../")}${edit}`,
+    body: `${article(page)}${turn(pages, index, "../")}<a class="edit" href="../edit/?page=${page.id}">Edit this page</a>`,
   }));
 });
 

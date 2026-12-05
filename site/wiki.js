@@ -21,8 +21,8 @@ const remember = {
 const url = href => new URL(href, document.baseURI);
 const path = href => url(href).pathname;
 
-function copyButtons() {
-  for (const pre of $$("article pre")) {
+function copyButtons(scope) {
+  for (const pre of $$("article pre", scope)) {
     const text = (pre.querySelector("code") ?? pre).textContent.trim();
     const button = el("button", { className: "copy", type: "button", textContent: "Copy", ariaLabel: "Copy this command" });
     let timer;
@@ -44,9 +44,9 @@ function copyButtons() {
 
 const ASK = { desktop: "Pick your desktop to see only its steps.", linux: "Pick your Linux version to see only its steps." };
 
-function choosers() {
+function choosers(scope) {
   const groups = [];
-  for (const option of $$("article .option")) {
+  for (const option of $$("article .option", scope)) {
     const previous = option.previousElementSibling;
     if (previous?.dataset.kind === option.dataset.kind) groups.at(-1).push(option);
     else groups.push([option]);
@@ -165,7 +165,11 @@ function menu() {
   narrow.addEventListener("change", sync);
 }
 
-copyButtons();
-choosers();
+export function enhance(scope) {
+  copyButtons(scope);
+  choosers(scope);
+}
+
+enhance(document);
 search();
 menu();

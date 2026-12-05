@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-root="{{root}}" data-report="{{report}}">
+<html lang="en" data-root="{{root}}" data-report="{{report}}" data-repo="{{repo}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -10,7 +10,8 @@
 <meta property="og:description" content="{{description}}">
 <link rel="icon" href="{{root}}favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{{root}}wiki.css">
-<script src="{{root}}wiki.js" defer></script>
+<script type="module" src="{{root}}wiki.js"></script>
+{{scripts}}
 </head>
 <body class="{{kind}}">
 <div class="sheet">
