@@ -11,3 +11,4 @@ order: 4
 - Say what you did, step by step.
 - Say what you expected, and what happened instead.
 - Include your Skwd-wall version.
+- Mention your desktop, for example Niri or KDE Plasma.
