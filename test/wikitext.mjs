@@ -5,7 +5,7 @@ import container from "markdown-it-container";
 import {
   header, setField, values, gap, orderAfter, tooLong, nameProblem, blocks, blockAt, separate, sibling, nest,
   tidy, isCommand, lf, broken, brokenLinks, closest, changes, difference, inFence, markdown, read,
-  canSeparate, canSplit, splitTabs, tabKey, tabStep,
+  canSeparate, canSplit, splitTabs, tabKey, oldTabKey, tabStep, modified, tabProblems, blockProblems,
 } from "../site/wikitext.js";
 
 const HEAD = "---\ntitle: Old\nsection: Help\nzany:  kept as is\nwords: a b\n---\n\nBody\n";
@@ -268,12 +268,90 @@ test("tab bar choices", () => {
 });
 
 test("tab remember key", () => {
-  assert.equal(tabKey(["Imperative", "Declarative"]), "tab:Declarative|Imperative");
+  assert.equal(tabKey(["Imperative", "Declarative"]), `tab:["Declarative","Imperative"]`);
   assert.equal(tabKey(["Declarative", "Imperative"]), tabKey(["Imperative", "Declarative"]));
   assert.notEqual(tabKey(["GUI", "Terminal"]), tabKey(["Imperative", "Declarative"]));
+});
+
+test("tab key has no collisions", () => {
+  assert.notEqual(tabKey(["a|b", "c"]), tabKey(["a", "b|c"]));
+  assert.equal(oldTabKey(["a|b", "c"]), oldTabKey(["a", "b|c"]));
+  assert.equal(oldTabKey(["Imperative", "Declarative"]), "tab:Declarative|Imperative");
 });
 
 test("tab arrow keys", () => {
   assert.deepEqual(["ArrowRight", "ArrowLeft", "Home", "End", "Enter"].map(key => tabStep(key, 0, 3)), [1, 2, 0, 2, null]);
   assert.equal(tabStep("ArrowRight", 2, 3), 0);
+});
+
+test("tab arrow keys ignore modifiers", () => {
+  assert.equal(tabStep("ArrowLeft", 1, 3, true), null);
+  assert.equal(tabStep("Home", 1, 3, true), null);
+  assert.equal(tabStep("ArrowLeft", 1, 3, false), 0);
+  assert.deepEqual(["altKey", "ctrlKey", "metaKey", "shiftKey"].map(name => modified({ [name]: true })), [true, true, true, false]);
+  assert.equal(modified({}), false);
+});
+
+const PAGE = body => `---\ntitle: T\nsection: Help\nshort: S\n---\n${body}`;
+const TAB_SITE = { sections: ["Help"], doors: [] };
+const tabErrors = body => {
+  const found = [];
+  read(PAGE(body), TAB_SITE, markdown(MarkdownIt, container), (line, message) => found.push([line, message]));
+  return found;
+};
+
+test("tab group problems", () => {
+  assert.deepEqual(tabProblems(":::tab A\n- x\n:::\n\n:::tab B\n- y\n:::\n"), []);
+  assert.deepEqual(tabProblems(":::tab A\n- x\n:::\n\n:::tab A\n- y\n:::\n").map(each => each.line), [4]);
+  assert.match(tabProblems(":::tab A\n:::\n:::tab A\n:::\n")[0].message, /both named "A"/);
+  assert.deepEqual(tabProblems(":::tab A\n:::\n:::tab\n:::\n").map(each => each.line), [2]);
+  assert.match(tabProblems(":::tab A\n:::\n:::tab\n:::\n")[0].message, /no name/);
+  assert.deepEqual(tabProblems("intro\n\n:::tab Only\n- x\n:::\n").map(each => each.line), [2]);
+  assert.match(tabProblems(":::tab Only\n:::\n")[0].message, /at least two/);
+});
+
+test("tab groups are separate across other content", () => {
+  assert.deepEqual(tabProblems(":::tab A\n:::\n:::tab B\n:::\n\ntext\n\n:::tab A\n:::\n:::tab B\n:::\n"), []);
+  assert.equal(tabProblems(":::tab A\n:::\ntext\n:::tab A\n:::\n").length, 2);
+  assert.deepEqual(tabProblems("::::linux Nix\n:::tab A\n:::\n:::tab B\n:::\n::::\n::::linux Arch\n:::tab A\n:::\n:::tab B\n:::\n::::\n"), []);
+});
+
+test("read fails on bad tab groups with the file line", () => {
+  assert.deepEqual(tabErrors(":::tab A\n:::\n:::tab B\n:::\n"), []);
+  assert.deepEqual(tabErrors(":::tab A\n:::\n\n:::tab A\n:::\n").map(([line]) => line), [9]);
+  assert.match(tabErrors(":::tab\n:::\n:::tab B\n:::\n")[0][1], /no name/);
+  assert.equal(tabErrors(":::tab Solo\n:::\n")[0][0], 6);
+});
+
+test("fenced colons never open or close blocks", () => {
+  const text = "::::linux Nix\n```\n:::\n:::tab X\n```\n::::\n";
+  const found = blocks(text);
+  assert.deepEqual(found.map(block => [block.kind, block.open, block.close]), [["linux", 0, 5]]);
+});
+
+const CODE = "::::linux Nix\n```\necho\n:::\necho\n```\n::::\n";
+
+test("split keeps a fence with colons intact", () => {
+  const block = blocks(CODE)[0];
+  assert.equal(canSplit(CODE, block), true);
+  const { text } = splitTabs(CODE, block, WAYS, "- Steps.");
+  assert.deepEqual(blocks(text).map(each => [each.kind, each.colons]), [["linux", 5], ["tab", 4], ["tab", 4]]);
+  const html = markdown(MarkdownIt, container).render(text, { ids: new Set() });
+  assert.equal(html.match(/<section class="option"/g).length, 3);
+  assert.match(html, /<pre><code>echo\n:::\necho\n<\/code><\/pre>/);
+  assert.equal(html.includes("<p>:"), false);
+  assert.deepEqual(tabProblems(text), []);
+});
+
+test("split refuses a block a fence already breaks", () => {
+  const text = ":::linux Nix\n```\n:::\n```\n:::\n";
+  assert.equal(canSplit(text, blocks(text)[0]), false);
+});
+
+test("block problems name the real line", () => {
+  assert.deepEqual(blockProblems(":::desktop A\n- x\n:::\n"), []);
+  assert.deepEqual(blockProblems("intro\n:::desktop A\n- x\n").map(each => each.line), [1]);
+  assert.deepEqual(blockProblems("::::desktop A\n:::linux B\n- x\n:::\n:::\n").map(each => each.line), [0, 4]);
+  assert.deepEqual(blockProblems("- x\n:::\n").map(each => each.line), [1]);
+  assert.deepEqual(blockProblems("::::desktop A\n```\n:::\n```\n::::\n"), []);
 });

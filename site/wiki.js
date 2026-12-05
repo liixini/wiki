@@ -1,4 +1,4 @@
-import { lf, tabKey, tabStep, TAB } from "./wikitext.js";
+import { lf, tabKey, oldTabKey, modified, tabStep, TAB } from "./wikitext.js";
 
 const ROOT = document.documentElement.dataset.root;
 const REPORT = document.documentElement.dataset.report;
@@ -137,8 +137,8 @@ function tabs(options) {
     Object.assign(option, { id: `${group}${i}${WAYS.panel}`, role: "tabpanel" });
     option.setAttribute("aria-labelledby", buttons[i].id);
   });
-  const pick = (label, keep) => {
-    const at = Math.max(0, labels.indexOf(label));
+  const slot = label => Math.max(0, labels.indexOf(label));
+  const pick = (at, keep) => {
     options.forEach((option, i) => {
       if (i === at) option.removeAttribute("hidden");
       else option.setAttribute("hidden", "until-found");
@@ -152,17 +152,19 @@ function tabs(options) {
       if (other !== chooser && other.dataset.key === key) other.dispatchEvent(new CustomEvent(WAYS.sync, { detail: labels[at] }));
     }
   };
-  buttons.forEach(button => button.addEventListener("click", () => pick(button.textContent, true)));
+  buttons.forEach((button, i) => button.addEventListener("click", () => pick(i, true)));
   list.addEventListener("keydown", event => {
-    const next = tabStep(event.key, buttons.indexOf(event.target), buttons.length);
+    const next = tabStep(event.key, buttons.indexOf(event.target), buttons.length, modified(event));
     if (next === null) return;
     event.preventDefault();
-    pick(labels[next], true);
+    pick(next, true);
     buttons[next].focus();
   });
-  options.forEach(option => option.addEventListener("beforematch", () => pick(option.dataset.label, true)));
-  chooser.addEventListener(WAYS.sync, event => pick(event.detail));
-  pick(remember.get(key));
+  options.forEach((option, i) => option.addEventListener("beforematch", () => pick(i, true)));
+  chooser.addEventListener(WAYS.sync, event => pick(slot(event.detail)));
+  const kept = remember.get(key) ?? remember.get(oldTabKey(labels));
+  if (kept !== null && remember.get(key) === null) remember.set(key, kept);
+  pick(slot(kept));
 }
 
 function choosers(scope) {

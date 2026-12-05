@@ -34,6 +34,17 @@ const COLON = ":";
 const COLONS = 3;
 const TAB_KEY = "tab:";
 const TAB_GLUE = "|";
+const TAB_SAY = {
+  few: () => "a group of tabs needs at least two tabs. Add another :::tab, or remove the tab",
+  empty: () => "this tab has no name. Write the name after :::tab",
+  twice: label => `two tabs in this group are both named "${label}". Give each tab its own name`,
+};
+const BLOCK_SAY = {
+  open: ({ kind, colons }) => `this ${kind} block is never closed. End it with a line of ${colons} colons. If it sits inside another block, that block needs more colons than this one`,
+  stray: ({ colons }) => `this line of ${colons} colons does not close any block. Remove it, or give the block around it more colons than the blocks inside`,
+  broken: () => "a ::: block is not closed properly. A block inside another block needs fewer colons than the outer one",
+};
+const MODIFIERS = ["altKey", "ctrlKey", "metaKey"];
 const NEAR = 2;
 const NEAR_SHARE = 3;
 const MAX_SENTENCES = 2;
@@ -188,7 +199,10 @@ export function read(text, site, md, fail, env = {}) {
   const value = key => found[key]?.value ?? "";
   for (const key of REQUIRED) if (!value(key)) fail(1, `the header needs a ${key}: line`, key);
   const html = md.render(body, { ...env, ids: new Set(RESERVED_IDS) });
-  if (/<p>:{3,}/.test(html)) fail(1, "a ::: block is not closed properly. A block inside another block needs fewer colons than the outer one");
+  const bodyAt = lines(text).indexOf("---", 1) + 1;
+  const structure = blockProblems(body);
+  for (const problem of [...structure, ...tabProblems(body)]) fail(bodyAt + problem.line + 1, problem.message);
+  if (!structure.length && /<p>:{3,}/.test(html)) fail(bodyAt + 1, BLOCK_SAY.broken());
   return {
     title: value("title"), short: value("short"), words: value("words"), ask: value("ask") || value("title"),
     section: found.section ? pick(site.sections, found.section, "section", fail) : "",
@@ -336,7 +350,7 @@ export function blocks(text) {
       const colons = open[2].length;
       let close = null;
       for (let j = i + 1; j < to && close === null; j++) {
-        const end = rows[j].match(CLOSER);
+        const end = !code.has(j) && rows[j].match(CLOSER);
         if (end && end[1].length >= colons) close = j;
       }
       const info = open[4] ?? "";
@@ -393,7 +407,7 @@ function enclosing(text, offset) {
 }
 
 export function nest(text, from, to, insert, block = enclosing(text, from)) {
-  const inner = Math.max(0, ...blocks(insert).map(each => each.colons));
+  const inner = depth(insert);
   const rows = text.split("\n");
   const raised = [];
   let shift = 0;
@@ -414,13 +428,21 @@ export function nest(text, from, to, insert, block = enclosing(text, from)) {
 
 export const canSeparate = block => block.kind !== TAB && block.names.length > 1;
 
+function fencedColons(rows) {
+  const code = fenced(rows);
+  return rows.flatMap((row, i) => code.has(i) && row.match(CLOSER) ? [{ row: i, colons: row.match(CLOSER)[1].length }] : []);
+}
+
+const depth = text => Math.max(0, ...blocks(text).map(each => each.colons), ...fencedColons(text.split("\n")).map(run => run.colons));
+
 export const canSplit = (text, block) => block.kind !== TAB && block.close !== null
-  && !blocks(text).some(each => each.kind === TAB && each.parent?.open === block.open);
+  && !blocks(text).some(each => each.kind === TAB && each.parent?.open === block.open)
+  && !fencedColons(text.split("\n")).some(run => run.row > block.open && run.row < block.close && run.colons >= block.colons);
 
 export function splitTabs(text, block, [first, second], step) {
   const rows = text.split("\n");
   const inside = rows.slice(block.open + 1, block.close).join("\n");
-  const fence = COLON.repeat(Math.max(COLONS, ...blocks(inside).map(each => each.colons + 1)));
+  const fence = COLON.repeat(Math.max(COLONS, depth(inside) + 1));
   const opener = name => `${fence}${TAB} ${name}`;
   const insert = `${[opener(first), inside.trim() ? inside : step, fence, "", opener(second), step, fence].join("\n")}\n`;
   const result = nest(text, lineStart(text, block.open + 1), lineStart(text, block.close), insert, block);
@@ -428,9 +450,51 @@ export function splitTabs(text, block, [first, second], step) {
   return { ...result, select: [from, from + first.length] };
 }
 
-export const tabKey = labels => TAB_KEY + [...labels].sort().join(TAB_GLUE);
+export const tabKey = labels => TAB_KEY + JSON.stringify([...labels].sort());
+export const oldTabKey = labels => TAB_KEY + [...labels].sort().join(TAB_GLUE);
 
-export function tabStep(key, at, count) {
+export const modified = event => MODIFIERS.some(name => event[name]);
+
+export function blockProblems(text) {
+  const rows = text.split("\n");
+  const code = fenced(rows);
+  const found = blocks(text);
+  const used = new Set(found.map(block => block.close));
+  const unclosed = found.filter(block => block.close === null).map(block => ({ line: block.open, message: BLOCK_SAY.open(block) }));
+  const stray = rows.flatMap((row, i) => {
+    const end = !code.has(i) && !used.has(i) && row.match(CLOSER);
+    return end ? [{ line: i, message: BLOCK_SAY.stray({ colons: end[1].length }) }] : [];
+  });
+  return [...unclosed, ...stray].sort((a, b) => a.line - b.line);
+}
+
+export function tabProblems(text) {
+  const rows = text.split("\n");
+  const found = [];
+  const tabs = blocks(text).filter(block => block.kind === TAB);
+  const groups = [];
+  for (const block of tabs) {
+    const last = groups.at(-1)?.at(-1);
+    const joined = last && last.parent === block.parent && last.close !== null
+      && rows.slice(last.close + 1, block.open).every(row => !row.trim());
+    if (joined) groups.at(-1).push(block);
+    else groups.push([block]);
+  }
+  for (const group of groups) {
+    if (group.length < 2) found.push({ line: group[0].open, message: TAB_SAY.few() });
+    const seen = new Set();
+    for (const block of group) {
+      const label = block.info.trim();
+      if (!label) found.push({ line: block.open, message: TAB_SAY.empty() });
+      else if (seen.has(label)) found.push({ line: block.open, message: TAB_SAY.twice(label) });
+      seen.add(label);
+    }
+  }
+  return found;
+}
+
+export function tabStep(key, at, count, held = false) {
+  if (held) return null;
   const steps = { ArrowRight: at + 1, ArrowLeft: at - 1 + count, Home: 0, End: count - 1 };
   return key in steps ? steps[key] % count : null;
 }
