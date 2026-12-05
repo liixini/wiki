@@ -7,13 +7,16 @@ export const RESERVED_IDS = [
   "ask-field", "field-ask", "field-words", "name-check", "block-bar", "block-name", "give-own", "give-menu", "add-sibling", "link-list",
   "send-help", "manual-copy", "copy-again", "stale", "stale-list", "stale-merge", "stale-send", "suggestions", "tab-page", "tab-side", "tab-search",
   "panel-page", "panel-side", "panel-search", "side-look", "after", "search-look", "ask-bar", "ask-label", "ask-input", "ask-cancel",
-  "picture-file", "split-tabs",
+  "picture-file", "split-tabs", "credit-field", "credit-name", "credit-check", "outbox", "outbox-pr", "via-github",
+  "account", "sign-in", "signed-in", "signed-login", "sign-out", "outbox-sign-in",
 ];
 export const RESERVED_PAGES = ["pagefind", "fonts", "vendor", "source", "edit", "media", "404"];
 export const MEDIA = "media";
+export const MEDIA_LINK = `../${MEDIA}/`;
 export const PICTURE_TYPES = ["gif", "png", "jpeg", "webp"];
 const KIB = 1024;
-export const PICTURE_LIMITS = { bytes: 200 * KIB, count: 8, total: 384 * KIB };
+const MEGAPIXEL = 1_000_000;
+export const PICTURE_LIMITS = { bytes: 200 * KIB, count: 8, total: 384 * KIB, side: 4096, pixels: 16 * MEGAPIXEL, framePixels: 64 * MEGAPIXEL };
 export const PICTURE_SAY = {
   type: ({ type }) => `Pictures must be PNG, JPEG, GIF or WebP, not ${type}.`,
   fake: ({ type }) => `This picture says it is ${type}, but its data is not a ${type} picture.`,
@@ -23,6 +26,10 @@ export const PICTURE_SAY = {
   lost: ({ token }) => `${token} has no picture. Add the picture again, or delete the line.`,
   form: () => "This looks like picture data, but it is not a valid PNG, JPEG, GIF or WebP picture. Delete it, or add the picture again with the Picture button.",
   left: () => "A data: address is still in this page after the pictures were read. Delete it, or add the picture again with the Picture button.",
+  huge: ({ width, height }) => `This picture is ${width} by ${height} pixels. Pictures can be at most ${PICTURE_LIMITS.side} pixels on a side and ${PICTURE_LIMITS.pixels / MEGAPIXEL} megapixels.`,
+  frames: ({ frames }) => `This moving picture has ${frames} frames, too many for its size. Make it shorter or smaller.`,
+  unsized: () => "The size of this picture cannot be read. Add the picture again with the Picture button.",
+  missing: ({ name }) => `${MEDIA_LINK}${name}: This picture is waiting for approval in the postbox, or the file is missing from pages/${MEDIA}.`,
 };
 const VIDEO_SAY = { caption: "Video on YouTube", play: "Play video" };
 const LIST = ";";
@@ -39,7 +46,10 @@ const TAB_SAY = {
   empty: () => "this tab has no name. Write the name after :::tab",
   twice: label => `two tabs in this group are both named "${label}". Give each tab its own name`,
 };
+export const BLOCK_LIMITS = { count: 200, depth: 8 };
 const BLOCK_SAY = {
+  flood: () => `this page has more than ${BLOCK_LIMITS.count} ::: lines. A page can have at most ${BLOCK_LIMITS.count} blocks`,
+  deep: () => `this block is nested more than ${BLOCK_LIMITS.depth} deep. Take some blocks out of the ones around them`,
   open: ({ kind, colons }) => `this ${kind} block is never closed. End it with a line of ${colons} colons. If it sits inside another block, that block needs more colons than this one`,
   stray: ({ colons }) => `this line of ${colons} colons does not close any block. Remove it, or give the block around it more colons than the blocks inside`,
   broken: () => "a ::: block is not closed properly. A block inside another block needs fewer colons than the outer one",
@@ -83,7 +93,12 @@ const SIGNATURES = { png: [0x89, 0x50, 0x4e, 0x47], gif: [0x47, 0x49, 0x46, 0x38
 const RIFF = { id: "RIFF", form: "WEBP", formAt: 8, header: 12, chunk: 8, sizeAt: 4, fourcc: 4 };
 const WIDTH = { u16: 2, u24: 3, u32: 4 };
 const BYTE_BITS = 8;
-const WEBP = { anim: "ANIM", extended: "VP8X", lossy: "VP8 ", lossless: "VP8L", metadata: ["EXIF", "XMP "], animated: 0x02, metaFlags: 0x0c };
+const WORD_BITS = 32;
+const HEX_RADIX = 16;
+const HEX_DIGITS = 2;
+const DIGEST = "SHA-256";
+const JPEG = { first: 2, marker: 0xff, lengthAt: 2, heightAt: 5, widthAt: 7, frames: [0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf] };
+const WEBP = { frame: "ANMF", anim: "ANIM", extended: "VP8X", lossy: "VP8 ", lossless: "VP8L", metadata: ["EXIF", "XMP "], animated: 0x02, metaFlags: 0x0c };
 const PNG = { widthAt: 16, heightAt: 20, first: 8, chunk: 12, idAt: 4, header: 8, animation: "acTL", data: "IDAT" };
 const GIF = { widthAt: 6, heightAt: 8, flagsAt: 10, header: 13, table: 0x80, depth: 0x07, rgb: 3, image: 0x2c, extension: 0x21, descriptor: 10, localAt: 9, codeSize: 1, label: 2 };
 const VP8 = { widthAt: 26, heightAt: 28, mask: 0x3fff };
@@ -132,7 +147,7 @@ function pick(options, field, name, fail) {
   return match ?? field.value;
 }
 
-const kib = bytes => `${Math.ceil(bytes / KIB)} KB`;
+export const kib = bytes => `${Math.ceil(bytes / KIB)} KB`;
 
 export function markdown(MarkdownIt, container, { lines: marked = false } = {}) {
   const md = new MarkdownIt({ html: false, linkify: true, typographer: true });
@@ -198,7 +213,7 @@ export function read(text, site, md, fail, env = {}) {
   const { fields: found, body } = parsed;
   const value = key => found[key]?.value ?? "";
   for (const key of REQUIRED) if (!value(key)) fail(1, `the header needs a ${key}: line`, key);
-  const html = md.render(body, { ...env, ids: new Set(RESERVED_IDS) });
+  const html = blockFlood(body) ? "" : md.render(body, { ...env, ids: new Set(RESERVED_IDS) });
   const bodyAt = lines(text).indexOf("---", 1) + 1;
   const structure = blockProblems(body);
   for (const problem of [...structure, ...tabProblems(body)]) fail(bodyAt + problem.line + 1, problem.message);
@@ -339,30 +354,39 @@ export function lineStart(text, line) {
 
 const lineAt = (text, offset) => lineCount(text.slice(0, offset));
 
+export function blockFlood(text) {
+  let count = 0;
+  for (const row of text.split("\n")) if (OPENER.test(row) && ++count > BLOCK_LIMITS.count) return true;
+  return false;
+}
+
 export function blocks(text) {
   const rows = text.split("\n");
   const code = fenced(rows);
+  const closers = rows.flatMap((row, at) => {
+    const end = !code.has(at) && row.match(CLOSER);
+    return end ? [{ at, colons: end[1].length }] : [];
+  });
   const found = [];
-  const scan = (from, to, parent) => {
+  const ranges = [{ from: 0, to: rows.length, parent: null }];
+  while (ranges.length) {
+    const { from, to, parent } = ranges.pop();
     for (let i = from; i < to; i++) {
       const open = !code.has(i) && rows[i].match(OPENER);
       if (!open) continue;
       const colons = open[2].length;
-      let close = null;
-      for (let j = i + 1; j < to && close === null; j++) {
-        const end = !code.has(j) && rows[j].match(CLOSER);
-        if (end && end[1].length >= colons) close = j;
-      }
+      const close = closers.find(each => each.at > i && each.at < to && each.colons >= colons)?.at ?? null;
       const info = open[4] ?? "";
       const block = { kind: open[3].trim(), colons, info, names: list(info.replaceAll(",", LIST)), open: i, close, parent };
       found.push(block);
-      scan(i + 1, close ?? to, block);
+      ranges.push({ from: i + 1, to: close ?? to, parent: block });
       i = close ?? to;
     }
-  };
-  scan(0, rows.length, null);
-  return found;
+  }
+  return found.sort((a, b) => a.open - b.open);
 }
+
+const depthOf = block => (block.parent ? depthOf(block.parent) + 1 : 1);
 
 export function blockAt(text, offset) {
   const line = lineAt(text, offset);
@@ -456,6 +480,7 @@ export const oldTabKey = labels => TAB_KEY + [...labels].sort().join(TAB_GLUE);
 export const modified = event => MODIFIERS.some(name => event[name]);
 
 export function blockProblems(text) {
+  if (blockFlood(text)) return [{ line: 0, message: BLOCK_SAY.flood() }];
   const rows = text.split("\n");
   const code = fenced(rows);
   const found = blocks(text);
@@ -465,10 +490,12 @@ export function blockProblems(text) {
     const end = !code.has(i) && !used.has(i) && row.match(CLOSER);
     return end ? [{ line: i, message: BLOCK_SAY.stray({ colons: end[1].length }) }] : [];
   });
-  return [...unclosed, ...stray].sort((a, b) => a.line - b.line);
+  const deep = found.filter(block => depthOf(block) > BLOCK_LIMITS.depth).slice(0, 1).map(block => ({ line: block.open, message: BLOCK_SAY.deep() }));
+  return [...unclosed, ...stray, ...deep].sort((a, b) => a.line - b.line);
 }
 
 export function tabProblems(text) {
+  if (blockFlood(text)) return [];
   const rows = text.split("\n");
   const found = [];
   const tabs = blocks(text).filter(block => block.kind === TAB);
@@ -747,6 +774,7 @@ export function lostPictures(text, pictures) {
   return found;
 }
 
+export const encodedBytes = bytes => Math.ceil(bytes / BASE64.bytes) * BASE64.group;
 export const decodedBytes = data => Math.floor(data.length * BASE64.bytes / BASE64.group) - (data.match(BASE64.pad)?.[0].length ?? 0);
 
 export function findPictures(text) {
@@ -755,6 +783,12 @@ export function findPictures(text) {
     return { from: match.index, to: match.index + match[0].length, ...found, bytes: found.malformed ? 0 : decodedBytes(found.data) };
   });
 }
+
+const MEDIA_SRC = new RegExp(`\\ssrc="${MEDIA_LINK.replace(/[./]/g, "\\$&")}([^"]+)"`, "g");
+export const mediaLinks = html => [...html.matchAll(MEDIA_SRC)].map(match => match[1]);
+
+export const PAGE_TEXT_LIMIT = 64 * KIB;
+export const pageTextBytes = text => new TextEncoder().encode(text.replace(DATA_ANY, "")).length;
 
 export const dataLeft = html => html.search(DATA_ANY) >= 0;
 
@@ -848,10 +882,43 @@ export function pngAnimated(bytes) {
   return false;
 }
 
+function jpegSize(bytes) {
+  const data = view(bytes);
+  for (let at = JPEG.first; at + JPEG.widthAt + WIDTH.u16 <= bytes.length;) {
+    if (bytes[at] !== JPEG.marker) return null;
+    const marker = bytes[at + 1];
+    if (marker === JPEG.marker) {
+      at++;
+      continue;
+    }
+    if (JPEG.frames.includes(marker)) return [data.getUint16(at + JPEG.widthAt), data.getUint16(at + JPEG.heightAt)];
+    at += JPEG.lengthAt + data.getUint16(at + JPEG.lengthAt);
+  }
+  return null;
+}
+
+export function pictureFrames(bytes) {
+  const kind = pictureKind(bytes);
+  if (kind === "gif") return Math.max(1, gifFrames(bytes));
+  if (kind === "webp") return Math.max(1, riffChunks(bytes).filter(chunk => chunk.id === WEBP.frame).length);
+  return 1;
+}
+
+export function shapeProblem(bytes) {
+  const size = pictureSize(bytes);
+  if (!size) return { kind: "unsized" };
+  const [width, height] = size;
+  if (width > PICTURE_LIMITS.side || height > PICTURE_LIMITS.side || width * height > PICTURE_LIMITS.pixels) return { kind: "huge", width, height };
+  const frames = pictureFrames(bytes);
+  if (frames * width * height > PICTURE_LIMITS.framePixels) return { kind: "frames", frames };
+  return null;
+}
+
 export function pictureSize(bytes) {
   const data = view(bytes);
   const kind = pictureKind(bytes);
   const fits = end => bytes.length >= end;
+  if (kind === "jpeg") return jpegSize(bytes);
   if (kind === "png" && fits(PNG.heightAt + WIDTH.u32)) return [data.getUint32(PNG.widthAt), data.getUint32(PNG.heightAt)];
   if (kind === "gif" && fits(GIF.heightAt + WIDTH.u16)) return [data.getUint16(GIF.widthAt, true), data.getUint16(GIF.heightAt, true)];
   if (kind !== "webp") return null;
@@ -882,3 +949,184 @@ export function ownLine(text, start, stop, line) {
 }
 
 export const withoutData = (text, label) => text.replace(DATA_ANY, label);
+
+const hex = bytes => Array.from(new Uint8Array(bytes), byte => byte.toString(HEX_RADIX).padStart(HEX_DIGITS, "0")).join("");
+export const base64Bytes = data => Uint8Array.from(atob(data), char => char.charCodeAt(0));
+
+export async function mediaFiles(text) {
+  const files = [];
+  const fakes = [];
+  let out = text;
+  for (const item of findPictures(text).toReversed()) {
+    if (item.malformed || !PICTURE_TYPES.includes(item.type)) continue;
+    const bytes = base64Bytes(item.data);
+    if (pictureKind(bytes) !== item.type) {
+      fakes.push(item);
+      continue;
+    }
+    const name = mediaName(hex(await crypto.subtle.digest(DIGEST, bytes)), item.type);
+    files.push({ name, bytes, from: item.from });
+    out = out.slice(0, item.from) + MEDIA_LINK + name + out.slice(item.to);
+  }
+  return { text: out, files, fakes };
+}
+
+export async function readPage(source, site, md, fail, sizes = {}) {
+  let failed = false;
+  const mark = (...problem) => {
+    failed = true;
+    fail(...problem);
+  };
+  const lineOf = at => lineCount(source.slice(0, at)) + 1;
+  for (const problem of pictureProblems(findPictures(source))) mark(lineOf(problem.item.from), PICTURE_SAY[problem.kind](problem));
+  for (const lost of lostPictures(source, new Map())) mark(lost.line, PICTURE_SAY.lost(lost));
+  const { text, files, fakes } = await mediaFiles(source);
+  for (const fake of fakes.toReversed()) mark(lineOf(fake.from), PICTURE_SAY.fake(fake));
+  for (const file of files.toReversed()) {
+    const shape = shapeProblem(file.bytes);
+    if (shape) mark(lineOf(file.from), PICTURE_SAY[shape.kind](shape));
+    else sizes[MEDIA_LINK + file.name] = pictureSize(file.bytes);
+  }
+  const page = read(text, site, md, mark, { sizes });
+  if (page && !failed && dataLeft(page.html)) mark(1, PICTURE_SAY.left());
+  return page && { ...page, text, files };
+}
+
+export const SEND_KINDS = { edit: "edit", new: "new" };
+export const JSON_TYPE = "application/json";
+export const POSTBOX_PATHS = { health: "/health", challenge: "/challenge", send: "/send" };
+export const STATUS = {
+  ok: 200, noContent: 204, found: 302, seeOther: 303, bad: 400, forbidden: 403, missing: 404, method: 405, stale: 409, tooBig: 413, type: 415, busy: 429,
+  failed: 500, upstream: 502, full: 503,
+};
+const STATUS_CLASS = 100;
+const CLIENT_ERRORS = 4;
+const SUCCESS = 2;
+const PERCENT = 100;
+const PULL_HOST = "https://github.com/";
+const PROGRESS_CAP = 99;
+export const PROOF = { batch: 64, report: 4096 };
+export const CREDIT_LIMIT = 60;
+const CREDIT_LINES = /[\r\n]/;
+const CREDIT_ODD = /[\p{C}<>]/u;
+const MENTION = "@";
+export const CREDIT_SAY = {
+  long: `Your name can be at most ${CREDIT_LIMIT} characters.`,
+  lines: "Your name has to fit on one line.",
+  mention: "Leave out the @ in your name.",
+  odd: "Your name has a character that cannot be shown, or a < or >. Leave it out.",
+};
+
+export function creditProblem(name) {
+  if ([...name].length > CREDIT_LIMIT) return "long";
+  if (CREDIT_LINES.test(name)) return "lines";
+  if (name.includes(MENTION)) return "mention";
+  if (CREDIT_ODD.test(name)) return "odd";
+  return "";
+}
+
+export function zeroBits(bytes) {
+  let bits = 0;
+  for (const byte of bytes) {
+    if (byte) return bits + Math.clz32(byte) - (WORD_BITS - BYTE_BITS);
+    bits += BYTE_BITS;
+  }
+  return bits;
+}
+
+export const proofInput = (salt, nonce) => `${salt}${nonce}`;
+
+const proofBits = async (salt, nonce) => zeroBits(new Uint8Array(await crypto.subtle.digest(DIGEST, new TextEncoder().encode(proofInput(salt, nonce)))));
+
+export async function solve({ salt, bits }, progress = () => {}) {
+  for (let first = 0; ; first += PROOF.batch) {
+    const tries = Array.from({ length: PROOF.batch }, (_, at) => first + at);
+    const found = await Promise.all(tries.map(async nonce => ((await proofBits(salt, nonce)) >= bits ? nonce : -1)));
+    const nonce = found.find(each => each >= 0);
+    if (nonce !== undefined) return String(nonce);
+    if ((first + PROOF.batch) % PROOF.report === 0) progress(first + PROOF.batch);
+  }
+}
+
+export const proofShare = (tries, bits) => Math.min(PROGRESS_CAP, Math.floor(PERCENT * tries / 2 ** bits));
+
+export function sendRequest({ kind, page, name, base, text, challenge, nonce }) {
+  const credit = name.trim();
+  return { kind, page, text, challenge, nonce, ...(credit && { name: credit }), ...(kind === SEND_KINDS.edit && typeof base === "string" && { base }) };
+}
+
+export function sendOutcome(status, body) {
+  const family = Math.floor(status / STATUS_CLASS);
+  const said = typeof body.message === "string";
+  if (family === SUCCESS && typeof body.pr === "string" && body.pr.startsWith(PULL_HOST)) {
+    return { kind: "sent", pr: body.pr, number: body.number, held: Number(body.held) || 0, reviewer: typeof body.reviewer === "string" ? body.reviewer : "" };
+  }
+  if (status === STATUS.stale && typeof body.current === "string") return { kind: "stale", current: body.current };
+  if (family === CLIENT_ERRORS && said && body.signIn === true) return { kind: "signIn", message: body.message };
+  if (family === CLIENT_ERRORS && said) return { kind: "refused", message: body.message };
+  if (status === STATUS.full && said) return { kind: "closed", message: body.message };
+  return { kind: "down" };
+}
+
+export const PASS_KEY = "skwd-wiki:pass";
+export const AUTH_PATHS = { start: "/auth/start", callback: "/auth/callback" };
+
+export function passMessage(event, origin) {
+  const { data } = event;
+  if (event.origin !== origin || !data || typeof data !== "object") return null;
+  const { pass, login, exp } = data;
+  if (typeof pass !== "string" || typeof login !== "string" || !Number.isFinite(exp)) return null;
+  return { pass, login, exp };
+}
+
+export const signInUrl = (postbox, origin) => `${postbox}${AUTH_PATHS.start}?origin=${encodeURIComponent(origin)}`;
+
+const RELATIVE_BASE = "https://relative.invalid/";
+const RELATIVE_HOST = new URL(RELATIVE_BASE).hostname;
+export const SECURE = "https:";
+
+export function linkTargets(md, text) {
+  const { head, body } = header(lf(text));
+  const offset = lineCount(head);
+  const found = [];
+  for (const token of md.parse(body, {})) {
+    if (token.type !== "inline" || !token.map) continue;
+    const children = token.children ?? [];
+    const line = offset + token.map[0] + 1;
+    children.forEach((child, at) => {
+      if (child.type === "image") found.push({ href: child.attrGet("src"), words: child.content, line, image: true });
+      if (child.type !== "link_open") return;
+      const end = children.findIndex((each, after) => after > at && each.type === "link_close");
+      const words = children.slice(at + 1, end < 0 ? undefined : end).map(each => each.content).join("");
+      found.push({ href: child.attrGet("href"), words, line, image: false });
+    });
+  }
+  return found;
+}
+
+export function hostOf(href) {
+  try {
+    const url = new URL(href, RELATIVE_BASE);
+    return url.hostname === RELATIVE_HOST ? null : { scheme: url.protocol, host: url.hostname.toLowerCase() };
+  } catch {
+    return null;
+  }
+}
+
+export const normalHost = entry => new URL(`${SECURE}//${entry.trim()}`).hostname.toLowerCase();
+export const allowedHost = (host, hosts) => hosts.some(entry => host === entry || host.endsWith(`.${entry}`));
+
+const MARKDOWN_SPECIAL = /[\\`*_{}[\]<>()#+\-.!|&~]/g;
+export const plainMarkdown = text => text.replace(MARKDOWN_SPECIAL, "\\$&");
+
+const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const CONTACT_SAY = "Questions or takedown requests: ";
+const MAILTO = "mailto:";
+
+export function contactHtml(contact) {
+  if (!contact) return "";
+  const site = hostOf(contact)?.scheme === SECURE;
+  const href = EMAIL.test(contact) ? MAILTO + contact : site ? contact : "";
+  const shown = href ? `<a href="${escape(href)}">${escape(contact)}</a>` : escape(contact);
+  return `<footer class="contact">${CONTACT_SAY}${shown}</footer>`;
+}

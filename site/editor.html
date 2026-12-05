@@ -64,11 +64,25 @@
         <div class="mirror" aria-hidden="true"></div>
         <ul class="links" id="link-list" role="listbox" aria-label="Link to a page" hidden></ul>
       </div>
+      <div class="account" id="account" hidden>
+        <button id="sign-in" class="chip" type="button">Sign in with GitHub</button>
+        <span id="signed-in" hidden>Signed in as <b id="signed-login"></b></span>
+        <button id="sign-out" class="chip" type="button" hidden>Sign out</button>
+      </div>
+      <label class="field" id="credit-field" hidden><span>Your name, for the thanks</span><input id="credit-name" autocomplete="name"></label>
+      <p id="credit-check" class="hint bad" aria-live="polite" hidden></p>
       <div class="write-actions">
         <button id="send" class="send" type="button" disabled>Send to GitHub</button>
         <button id="reset" class="quiet" type="button">Start over</button>
       </div>
+      <p class="hint">By sending, you confirm you have the right to share this and agree it may be published on the wiki.</p>
       <p id="note" class="note" role="status" aria-live="polite"></p>
+      <section id="outbox" class="howto outbox" aria-live="polite" hidden>
+        <p class="outbox-lead"></p>
+        <a id="outbox-pr" class="plate" target="_blank" rel="noopener" hidden>See your pull request on GitHub</a>
+        <button id="outbox-sign-in" class="send" type="button" hidden>Sign in with GitHub</button>
+        <button id="via-github" class="send" type="button" hidden>Send it through GitHub instead</button>
+      </section>
       <section id="stale" class="stale" role="alert" hidden>
         <p><strong>This page changed on the wiki since you started.</strong></p>
         <ul id="stale-list" class="changes"></ul>
