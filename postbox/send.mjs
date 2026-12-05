@@ -126,6 +126,7 @@ export function sender({ github, proofs, holds, counters, email, hosts, publicUr
         body: pullBody({ who, name, title: page.title, held: unique.length, review: `${publicUrl}${REVIEW_PATH}${id}`, found, flagLimit: limits.flagLimit, sender }),
       });
       if (id) await holds.update(id, { number: made.number, branch, pr: made.html_url });
+      await github.autoMerge(made.node_id).catch(failure => log(`send: auto-merge not enabled, ${failure.message}`));
       log(`send: pr #${made.number}, ${body.kind}, ${unique.length} pictures held, ${found.length} flags, ${Buffer.byteLength(page.text)} bytes`);
       return answer(STATUS.ok, { pr: made.html_url, number: made.number, held: unique.length, reviewer });
     } catch (error) {
