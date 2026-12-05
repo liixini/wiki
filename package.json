@@ -1,0 +1,14 @@
+{
+  "name": "skwd-wiki",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs && pagefind --site public",
+    "start": "npm run build && pagefind --site public --serve"
+  },
+  "devDependencies": {
+    "markdown-it": "14.1.0",
+    "markdown-it-container": "4.0.0",
+    "pagefind": "1.3.0"
+  }
+}

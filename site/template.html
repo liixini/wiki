@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" data-root="{{root}}" data-report="{{report}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{{base}}
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<link rel="icon" href="{{root}}favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{root}}wiki.css">
+<script src="{{root}}wiki.js" defer></script>
+</head>
+<body class="{{kind}}">
+<div class="sheet">
+  <aside class="side">
+    <a class="brand" href="{{root}}">
+      <svg class="emblem" viewBox="-24 -24 48 48" aria-hidden="true"><path d="M0 -23L23 0L0 23L-23 0Z M0 -17.9L17.9 0L0 17.9L-17.9 0Z M0 -13.4L13.4 0L0 13.4L-13.4 0Z"/></svg>
+      <span><b>{{site}}</b><small>{{tagline}}</small></span>
+    </a>
+    <details class="menu" open>
+      <summary>All pages</summary>
+      <nav class="nav" aria-label="All pages">{{nav}}</nav>
+    </details>
+  </aside>
+  <main class="main">
+    <div class="top" role="search">
+      <label class="search">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input id="q" type="search" placeholder="What do you need help with? Try: plasma, black screen, colours" aria-label="Search the wiki" autocomplete="off" aria-controls="results">
+        <kbd>/</kbd>
+      </label>
+    </div>
+    <div class="body">
+      <div id="results" class="results" aria-live="polite" hidden></div>
+      <div id="content">{{body}}</div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

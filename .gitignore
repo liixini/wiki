@@ -1,2 +1,4 @@
 .cache/
 .ci-tmp/
+node_modules/
+public/
