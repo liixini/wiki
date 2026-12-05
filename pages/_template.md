@@ -8,7 +8,7 @@ words: what people type when they have this problem, like black screen or won't 
 order: 5
 ---
 
-Copy this file, rename it (for example `my-new-page.md`) and change the lines above.
+Change the lines above, then replace this text with your page. In the wiki's editor, the preview beside you shows exactly how it will look, and any mistakes are listed there.
 
 Only `title`, `section` and `short` are required. `section` must be one of the sections listed in `site.txt`, and so must `door`. Leave out `door` and `ask` if the page should not appear on the home page. `order` sorts pages within a section; lower comes first.
 

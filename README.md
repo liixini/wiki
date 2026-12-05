@@ -4,12 +4,13 @@ The manual for Skwd-wall version 2. Every page is one Markdown file in `pages/`.
 
 ## Add or change a page
 
-You can do all of this on the GitHub website; nothing needs installing.
+Nothing needs installing, and you need no account until you send your change.
 
-- To change a page, press **Edit this page** at the bottom of it.
-- To add a page, open the `pages` folder on GitHub, press **Add file › Create new file**, and paste in the contents of `pages/_template.md`. Name the file in lowercase words joined by dashes, such as `my-new-page.md`; the name becomes the address `/my-new-page/`.
+- To change a page, press **Edit this page** at the bottom of it. To add one, press **Write a new page** on the home page.
+- The wiki's editor opens: the page's text on the left, and on the right the page exactly as it will look, updating as you type. Mistakes are listed beside the preview in plain words.
+- When it looks right, press **Send to GitHub**. GitHub opens; sign in or create a free account, then press **Commit changes…** and **Propose changes**. For an edit, your text is already copied: select everything in GitHub's editor and paste over it.
 
-Fill in the header lines at the top. `title`, `section` and `short` are required; the template explains the rest. Write the page below the header in plain Markdown, then propose the change as a pull request.
+Each page starts with header lines. `title`, `section` and `short` are required; `pages/_template.md` explains the rest. Below the header is plain Markdown.
 
 Every pull request is built automatically. If something is wrong, the build names the file and line and says what to change. Merged pages go live on their own.
 
@@ -30,4 +31,4 @@ and open <http://localhost:1414>.
 
 ## Publishing
 
-`.github/workflows/site.yml` builds every pull request and publishes `main` to GitHub Pages. In the repository settings, set **Pages › Source** to **GitHub Actions** once, and protect `main` so changes arrive through reviewed pull requests. The "Edit this page" links and the address of the not-found page come from the repository's name automatically; set `edit:` or `base:` in `site.txt` only to override them, for example for a custom domain.
+`.github/workflows/site.yml` builds every pull request and publishes `main` to GitHub Pages. In the repository settings, set **Pages › Source** to **GitHub Actions** once, and protect `main` so changes arrive through reviewed pull requests. `site.txt` names the repository (`repo:`) that **Send to GitHub** opens, and `base:` is the address the site lives at (`/` on wiki.liixini.com).

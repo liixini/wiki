@@ -1,0 +1,29 @@
+<script type="application/json" id="site-data">{{site_data}}</script>
+<div class="editor">
+  <section class="write" aria-labelledby="editor-title">
+    <div class="write-head">
+      <h1 id="editor-title">Edit a page</h1>
+      <a href="../">Back to the wiki</a>
+    </div>
+    <label class="name" id="name-field" hidden><span>File name</span><input id="name" autocomplete="off" spellcheck="false"><span>.md</span></label>
+    <div class="inserts" role="toolbar" aria-label="Insert">
+      <button type="button" data-insert="heading">Heading</button>
+      <button type="button" data-insert="steps">Steps</button>
+      <button type="button" data-insert="command">Command</button>
+      <button type="button" data-insert="note">Note</button>
+      <button type="button" data-insert="desktop">Per desktop</button>
+    </div>
+    <textarea id="source" aria-label="The page, written in Markdown" spellcheck="true"></textarea>
+    <div class="write-actions">
+      <button id="send" class="send" type="button" disabled>Send to GitHub</button>
+      <button id="reset" class="quiet" type="button">Start over</button>
+    </div>
+    <p id="note" class="note" role="status"></p>
+    <p class="keep">Your draft is kept in this browser only, until you send it.</p>
+  </section>
+  <section class="look" aria-label="Preview">
+    <p class="look-label">This is how the page will look.</p>
+    <ul id="problems" class="problems" hidden></ul>
+    <div id="preview"></div>
+  </section>
+</div>
