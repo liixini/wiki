@@ -1,15 +1,20 @@
+import { lf } from "./wikitext.js";
+
 const ROOT = document.documentElement.dataset.root;
 const REPORT = document.documentElement.dataset.report;
 const STORE = "skwd-wiki:";
+const DRAFT = `${STORE}draft:`;
 const LIMIT = 6;
 const WAIT = 120;
 const COPIED_FOR = 1600;
+const WORD = /[\p{L}\p{N}]{4,}/gu;
+const STOPWORDS = new Set(["with", "that", "your", "this", "from", "have", "what", "when", "where", "which", "there", "they", "them", "then", "than", "into", "does", "about", "want", "wont", "will", "just", "like", "some", "after", "before", "also", "only", "very", "been", "were", "would", "could", "should", "make", "page", "wiki"]);
 const style = getComputedStyle(document.documentElement);
 const narrow = matchMedia(`(max-width:${style.getPropertyValue("--narrow").trim()})`);
 
 const $ = (selector, scope = document) => scope.querySelector(selector);
 const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
-const el = (tag, props = {}, children = []) => {
+export const el = (tag, props = {}, children = []) => {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
   return node;
@@ -20,6 +25,52 @@ const remember = {
 };
 const url = href => new URL(href, document.baseURI);
 const path = href => url(href).pathname;
+let engine;
+
+const pagefind = () => engine ??= import(url(`${ROOT}pagefind/pagefind.js`).href).then(async module => {
+  await module.options({ baseUrl: path(ROOT) });
+  return module;
+}).catch(error => {
+  engine = undefined;
+  throw error;
+});
+
+async function find(query) {
+  const answer = await (await pagefind()).debouncedSearch(query, {}, WAIT);
+  if (answer === null) return null;
+  return Promise.all(answer.results.map(result => result.data()));
+}
+
+export async function related(text, limit) {
+  const engine = await pagefind();
+  const words = [...new Set((text.toLowerCase().match(WORD) ?? []).filter(word => !STOPWORDS.has(word)))];
+  const answers = await Promise.all(words.map(word => engine.search(word)));
+  const scores = new Map();
+  for (const result of answers.flatMap(answer => answer.results)) {
+    const seen = scores.get(result.id);
+    scores.set(result.id, { result, score: (seen?.score ?? 0) + result.score });
+  }
+  const best = [...scores.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+  return Promise.all(best.map(({ result }) => result.data()));
+}
+
+export const drafts = {
+  get: id => { try { return JSON.parse(localStorage.getItem(DRAFT + id)); } catch { return null; } },
+  set: (id, draft) => { try { localStorage.setItem(DRAFT + id, JSON.stringify(draft)); } catch {} },
+  drop: id => { try { localStorage.removeItem(DRAFT + id); } catch {} },
+  list: () => {
+    try { return Object.keys(localStorage).filter(key => key.startsWith(DRAFT)).sort().map(key => key.slice(DRAFT.length)); } catch { return []; }
+  },
+};
+
+export async function liveSource(id) {
+  try {
+    const response = await fetch(`${ROOT}source/${id}.md`, { cache: "no-store" });
+    return response.ok ? lf(await response.text()) : null;
+  } catch {
+    return null;
+  }
+}
 
 function copyButtons(scope) {
   for (const pre of $$("article pre", scope)) {
@@ -45,13 +96,14 @@ function copyButtons(scope) {
 const ASK = { desktop: "Pick your desktop to see only its steps.", linux: "Pick your Linux version to see only its steps." };
 
 function choosers(scope) {
-  const groups = [];
+  const groups = new Map();
   for (const option of $$("article .option", scope)) {
     const previous = option.previousElementSibling;
-    if (previous?.dataset.kind === option.dataset.kind) groups.at(-1).push(option);
-    else groups.push([option]);
+    const group = previous?.dataset.kind === option.dataset.kind ? groups.get(previous) : [];
+    group.push(option);
+    groups.set(option, group);
   }
-  for (const options of groups) {
+  for (const options of new Set(groups.values())) {
     const kind = options[0].dataset.kind;
     const labels = options.map(option => option.dataset.label);
     const hint = el("p", { className: "pick-hint", textContent: ASK[kind] });
@@ -78,18 +130,9 @@ function search() {
   const content = $("#content");
   const links = $$(".nav a");
   if (!input || !results || !content) return;
-  let engine;
   let found = [];
   let shown = LIMIT;
   let selected = 0;
-
-  const load = async () => {
-    if (!engine) {
-      engine = await import(url(`${ROOT}pagefind/pagefind.js`).href);
-      await engine.options({ baseUrl: path(ROOT) });
-    }
-    return engine;
-  };
 
   const reset = () => {
     results.replaceChildren();
@@ -124,11 +167,8 @@ function search() {
   const run = async () => {
     const query = input.value.trim();
     if (!query) return reset();
-    const pagefind = await load();
-    const answer = await pagefind.debouncedSearch(query, {}, WAIT);
-    if (answer === null || input.value.trim() !== query) return;
-    const data = await Promise.all(answer.results.map(result => result.data()));
-    if (input.value.trim() !== query) return;
+    const data = await find(query);
+    if (data === null || input.value.trim() !== query) return;
     found = data;
     shown = LIMIT;
     selected = 0;
@@ -158,6 +198,50 @@ function search() {
   });
 }
 
+const NOTE = {
+  unsent: "You have an unsent change to this page.",
+  sent: "You sent a change to this page. It shows here once it is live.",
+  live: "Your change is live.",
+  resume: "Carry on",
+  discard: "Throw it away",
+  close: "Close",
+};
+
+function editAt() {
+  const link = $("a.edit");
+  if (!link) return;
+  const mark = () => {
+    const top = narrow.matches ? 0 : $(".body").getBoundingClientRect().top;
+    const above = $$("article h2[id], article h3[id]").filter(heading => !heading.closest("[hidden]") && heading.getBoundingClientRect().top < top).at(-1);
+    const target = new URL(link.href);
+    if (above) target.searchParams.set("at", above.id);
+    else target.searchParams.delete("at");
+    link.href = target.href;
+  };
+  for (const kind of ["click", "auxclick", "contextmenu"]) link.addEventListener(kind, mark);
+}
+
+async function draftNote() {
+  const page = document.body.dataset.page;
+  const draft = page && drafts.get(page);
+  const article = $("#content article");
+  if (!draft || !article) return;
+  const live = await liveSource(page);
+  const banner = el("div", { className: "draft-note", role: "status" });
+  article.before(banner);
+  if (live === draft.text) {
+    drafts.drop(page);
+    banner.append(el("p", { textContent: NOTE.live }), el("button", { className: "plate", type: "button", textContent: NOTE.close, onclick: () => banner.remove() }));
+    return;
+  }
+  const discard = () => { drafts.drop(page); banner.remove(); };
+  banner.append(
+    el("p", { textContent: draft.sent ? NOTE.sent : NOTE.unsent }),
+    el("a", { className: "plate", href: `${ROOT}edit/?page=${page}`, textContent: NOTE.resume }),
+    el("button", { className: "plate", type: "button", textContent: NOTE.discard, onclick: discard }),
+  );
+}
+
 function menu() {
   const details = $(".menu");
   const sync = () => { details.open = !narrow.matches; };
@@ -173,3 +257,5 @@ export function enhance(scope) {
 enhance(document);
 search();
 menu();
+editAt();
+draftNote();

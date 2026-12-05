@@ -1,22 +1,82 @@
-import { RESERVED_PAGES, markdown, read, article, slugify } from "./wikitext.js";
-import { enhance } from "./wiki.js";
+import {
+  markdown, read, article, slugify, same, lf, broken, header, values, setField, gap, lineCount, lineStart, orderAfter, tooLong, nameProblem,
+  findPages, blockAt, separate, sibling, nest, tidy, isCommand, inFence, brokenLinks, changes, difference,
+} from "./wikitext.js";
+import { el, enhance, related, drafts, liveSource } from "./wiki.js";
 
-const DRAFT = "skwd-wiki:draft:";
 const NEW = "_template";
+const NEW_KEY = "new:";
+const UNNAMED = "untitled";
+const LIVE_REFRESH = 180000;
 const WAIT = 150;
 const MAX_URL = 8000;
+const LINK_LIMIT = 8;
+const SIMILAR_LIMIT = 3;
+const CHANGE_LIMIT = 40;
+const LINK_OPEN = /\[\[([^[\]\n]*)$/;
+const HELP = /\bhelp\b/i;
+const MARK = "​";
 const SAY = {
-  filled: "GitHub opened with your new page filled in. Sign in if it asks, then press Commit changes… and Propose changes.",
-  pasteNew: "Your page is copied. In GitHub, paste it into the empty file with Ctrl+V, then press Commit changes… and Propose changes.",
-  pasteEdit: "Your page is copied. In GitHub's editor, select everything with Ctrl+A, paste with Ctrl+V, then press Commit changes… and Propose changes.",
-  manual: "Copy your page with Ctrl+C (it is selected), then paste it in GitHub.",
+  editTitle: "Edit this page",
+  newTitle: "Write a new page",
+  brokenHeader: "The page starts with --- but has no closing --- line. Add it before changing the fields.",
   restored: "Your unsent changes are back. Start over throws them away.",
+  sentBefore: "You sent this change already. It shows on the wiki once it is accepted.",
   moved: "This page has changed on the wiki since you started. Check you are not undoing someone else's change, or press Start over to begin from the current page.",
   missing: "That page does not exist, so you are writing a new one.",
   offline: "The page could not be loaded. Check your connection and reload.",
   noRepo: "This wiki has no GitHub repository set, so pages cannot be sent yet.",
   fix: "Fix the problems listed beside the preview before sending.",
   name: "Give the file a name: lowercase words joined by dashes, not already used.",
+  askFirst: "Type what your page will answer first.",
+  started: "Your page is started. Write the In short line, then the page below it.",
+  copied: "Your page is copied and GitHub is open in a new tab.",
+  filled: "GitHub is open in a new tab with your new page filled in.",
+  manual: "Your page could not be copied by itself. Copy it from the box below with Ctrl C. GitHub is open in a new tab.",
+  press: "In GitHub press ",
+  then: ", then ",
+  end: ".",
+  merged: "The new version of the page is in. Your text is at the bottom: move what you need and delete the rest.",
+  kept: "Your earlier text is below. Move what you need, then delete the rest.",
+  changed: "That text changed. Look at the list again.",
+  more: count => `And ${count} more lines.`,
+  placed: title => title ? `Placed after ${title}.` : "Placed at the top.",
+  inBlock: names => `You are in the steps for ${names}.`,
+  ownSteps: name => `${name} has its own steps now. Write them where the text is selected.`,
+  named: "Type the name, then its steps.",
+  raised: ({ names, colons }) => `The ${names} block now opens and closes with ${colons} colons, so the new block fits inside it.`,
+  linkMissing: target => `The link to "${target}" goes to a page that does not exist.`,
+  linkBare: target => `The link to "${target}" needs ../ in front and / at the end to work.`,
+  fixTo: target => `Change it to ${target}`,
+  line: line => `Line ${line}: `,
+  required: { title: "Give the page a title.", section: "Pick a section.", short: "Write the In short line." },
+  nameCheck: {
+    "": "No other page uses this name.",
+    clash: "Another page already uses this name. Change the title or the file name.",
+    reserved: "The wiki uses this name itself. Pick another.",
+    format: "Use lowercase words joined by dashes.",
+    empty: "Type a title to get a file name.",
+  },
+  fileName: name => `Its file name will be ${name}.md.`,
+  noDoor: "Not on the home page",
+  top: section => `At the top of ${section}`,
+  home: "Home",
+  searchLong: "Search shows the In short line. Keep it to one or two sentences so it is quick to read.",
+  newDraft: title => `New page: ${title}`,
+  untitled: "Untitled",
+  tidy: "Tidy",
+  fixIt: "Fix it",
+  suggest: { menu: "Show this menu path in bold:", keys: "Show these keys in bold:", command: "Show this as a command with a Copy button:" },
+  add: { desktop: "Add a desktop", linux: "Add a Linux version" },
+  prompt: { desktop: "Desktop name", linux: "Linux version" },
+  step: name => `- Steps for ${name}.`,
+  emptyStep: "- The steps go here.",
+  report: (title, id) => `If none of this helps, see [${title}](../${id}/).`,
+};
+const CLICKS = {
+  edit: ["Ctrl A", "Ctrl V", "Commit changes…", "Propose changes", "Create pull request"],
+  paste: ["Ctrl V", "Commit changes…", "Propose changes", "Create pull request"],
+  filled: ["Commit changes…", "Propose changes", "Create pull request"],
 };
 const INSERTS = {
   heading: "\n## A heading\n\n",
@@ -25,113 +85,659 @@ const INSERTS = {
   note: "\n> A note for the reader.\n\n",
   desktop: "\n:::desktop Niri\n- Steps for Niri.\n:::\n\n:::desktop KDE Plasma\n- Steps for KDE Plasma.\n:::\n\n",
 };
-
-const $ = id => document.getElementById(id);
-const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
-const store = {
-  get: key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
-  set: (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} },
-  drop: key => { try { localStorage.removeItem(key); } catch {} },
+const KINDS = {
+  how: { door: "How do I…", body: "- First step.\n- Next step.\n- Last step.\n" },
+  what: { door: "What can it do?", body: "What it does, in a sentence or two.\n\n## How to use it\n\n- First step.\n" },
+  wrong: { door: "Something's wrong", help: true, body: "## Try this first\n\n- First thing to try.\n- Next thing to try.\n\n## Still not working?\n\n" },
 };
 
+const $ = id => document.getElementById(id);
+const one = (selector, scope = document) => scope.querySelector(selector);
 const site = JSON.parse($("site-data").textContent);
+const ids = site.pages.map(entry => entry.id);
 const repo = document.documentElement.dataset.repo;
-const md = markdown(window.markdownit, window.markdownitContainer);
+const report = document.documentElement.dataset.report;
+const md = markdown(window.markdownit, window.markdownitContainer, { lines: true });
 const source = $("source");
+const mirror = one(".mirror");
 const preview = $("preview");
 const problems = $("problems");
 const note = $("note");
 const send = $("send");
 const name = $("name");
-const asked = new URLSearchParams(location.search).get("page") ?? "";
-const page = site.pages.includes(asked) ? asked : "";
-const draftKey = DRAFT + (page || NEW);
+const nameCheck = $("name-check");
+const links = $("link-list");
+const menu = $("give-menu");
+const giveOwn = $("give-own");
+const after = $("after");
+const params = new URLSearchParams(location.search);
+const asked = params.get("page") ?? "";
+const page = ids.includes(asked) ? asked : "";
+const wanted = params.get("new") ?? "";
+const field = key => one(`[data-key="${key}"]`);
 let original = "";
+let basis = "";
+let live = null;
+let slotKey = null;
+let head = "";
 let ready = false;
 let named = false;
+let pasted = "";
+let fresh = null;
+let neighbours = [];
+let current = null;
+let linkAt = null;
+let linkHits = [];
+let linkPick = 0;
+let linkShut = -1;
 let timer;
+let searching;
 
 const say = text => { note.textContent = text; };
-const nameOk = () => page || (name.value && slugify(name.value) === name.value && !RESERVED_PAGES.includes(name.value) && !site.pages.includes(name.value));
+const text = () => head + source.value;
+const nameOk = () => page || !nameProblem(name.value, ids);
+const canon = (options, value) => options.find(option => same(option) === same(value ?? ""));
+const schedule = () => { clearTimeout(timer); timer = setTimeout(render, WAIT); };
+
+function options(select, entries, value) {
+  const known = entries.some(([option]) => option === value);
+  const all = known || !value ? entries : [...entries, [value, value]];
+  select.replaceChildren(...all.map(([option, label]) => el("option", { value: option, textContent: label })));
+  select.value = value;
+}
+
+function fillFields() {
+  const found = values(head);
+  for (const key of ["title", "short", "ask", "words"]) field(key).value = found[key] ?? "";
+  options(field("section"), site.sections.map(section => [section, section]), canon(site.sections, found.section) ?? found.section ?? "");
+  const door = canon(site.doors, found.door) ?? found.door ?? "";
+  options(field("door"), [["", SAY.noDoor], ...site.doors.map(each => [each, each])], door);
+  $("ask-field").hidden = !door;
+}
+
+const locked = () => !head && broken(source.value);
+function freeKey(base, own) {
+  let key = base;
+  for (let n = 2; key !== own && drafts.get(key); n++) key = `${base}-${n}`;
+  return key;
+}
+
+const draftKey = () => page || freeKey(`${NEW_KEY}${name.value || UNNAMED}`, slotKey);
+
+function editField(event) {
+  if (locked()) {
+    fillFields();
+    return say(SAY.brokenHeader);
+  }
+  const { key } = event.target.dataset;
+  const value = event.target.value;
+  const found = values(head);
+  const ask = found.ask ?? "";
+  if (key === "title" && ((ask && ask === found.title) || (!ask && found.door))) {
+    head = setField(head, "ask", value);
+    field("ask").value = value;
+  }
+  if (key === "door") {
+    $("ask-field").hidden = !value;
+    if (value && !ask) {
+      head = setField(head, "ask", found.title ?? "");
+      field("ask").value = found.title ?? "";
+    }
+  }
+  head = setField(head, key, value);
+  schedule();
+}
+
+function draftOf(whole, sent) {
+  return { base: basis, text: whole, ...(!page && { name: name.value, named }), ...(sent && { sent: true }) };
+}
 
 function save() {
   if (!ready) return;
-  if (source.value === original) store.drop(draftKey);
-  else store.set(draftKey, { base: original, text: source.value });
+  const whole = text();
+  const key = draftKey();
+  const previous = slotKey ?? key;
+  const before = drafts.get(previous);
+  if (previous !== key) drafts.drop(previous);
+  slotKey = key;
+  if (whole === original) return drafts.drop(key);
+  drafts.set(key, draftOf(whole, before?.sent && before.text === whole));
+}
+
+function replace(from, to, insert) {
+  source.focus();
+  source.setSelectionRange(from, to);
+  const done = document.execCommand?.(insert ? "insertText" : "delete", false, insert);
+  if (!done) source.setRangeText(insert, from, to, "end");
+}
+
+function apply({ text: next, select }) {
+  const change = difference(source.value, next);
+  replace(change.from, change.to, change.text);
+  source.setSelectionRange(...select);
+  render();
+  showBlock();
+}
+
+function showProblems(list) {
+  problems.replaceChildren(...list.map(problem => {
+    const item = el("li", { textContent: (problem.line ? SAY.line(problem.line) : "") + problem.message });
+    if (problem.fix) item.append(" ", el("button", { className: "chip", type: "button", textContent: SAY.fixIt, title: SAY.fixTo(problem.fix.after), onclick: () => tidyUp(problem.fix) }));
+    return item;
+  }));
+  problems.hidden = !list.length;
+}
+
+function showSuggestions(list) {
+  one(".suggestion-list").replaceChildren(...list.map(item => el("li", {}, [
+    `${SAY.suggest[item.kind]} `, el("code", { textContent: item.before }), " ",
+    el("button", { className: "chip", type: "button", textContent: SAY.tidy, title: item.after, onclick: () => tidyUp(item) }),
+  ])));
+  $("suggestions").hidden = !list.length;
+}
+
+function tidyUp({ from, to, before, after: insert, kind }) {
+  if (source.value.slice(from, to) !== before) {
+    say(SAY.changed);
+    return render();
+  }
+  if (kind === "command") pasted = "";
+  replace(from, to, insert);
+  render();
+}
+
+const sorted = entries => entries.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+const neighboursIn = section => sorted(site.pages.filter(entry => entry.section === section && entry.id !== page));
+const orderIn = (section, index) => {
+  const list = neighboursIn(section);
+  return orderAfter(list.map(entry => entry.order), index ?? list.length - 1);
+};
+
+function placement(result) {
+  const section = canon(site.sections, result.section);
+  const self = { title: result.title || SAY.untitled, section, order: result.order, self: true };
+  const others = site.pages.filter(entry => entry.id !== page);
+  const everyone = section ? [...others, self] : others;
+  $("side-look").replaceChildren(el("a", { textContent: SAY.home }), ...site.sections.flatMap(each => {
+    const items = sorted(everyone.filter(entry => entry.section === each));
+    if (!items.length) return [];
+    return [el("h2", { textContent: each }), ...items.map(entry => {
+      const link = el("a", { textContent: entry.title });
+      if (entry.self) link.setAttribute("aria-current", "page");
+      return link;
+    })];
+  }));
+  neighbours = neighboursIn(section);
+  const position = sorted([...neighbours, self]).indexOf(self) - 1;
+  after.replaceChildren(el("option", { value: "-1", textContent: SAY.top(section ?? "") }), ...neighbours.map((entry, i) => el("option", { value: String(i), textContent: entry.title })));
+  after.value = String(position);
+  after.disabled = !section;
+}
+
+function searchCard(result) {
+  const card = el("div", { className: "result" }, [
+    el("small", { textContent: result.section }), el("b", { textContent: result.title }), el("span", { textContent: result.short }),
+  ]);
+  $("search-look").replaceChildren(card, ...(tooLong(result.short) ? [el("p", { className: "hint", textContent: SAY.searchLong })] : []));
+}
+
+function checkName(result) {
+  if (page) return;
+  if (!named) name.value = slugify(result?.title ?? values(head).title ?? "");
+  const problem = nameProblem(name.value, ids);
+  nameCheck.hidden = false;
+  nameCheck.textContent = SAY.nameCheck[problem];
+  nameCheck.classList.toggle("bad", Boolean(problem));
 }
 
 function render() {
   clearTimeout(timer);
+  if (!ready) return;
+  const bodyAt = lineCount(head);
   const found = [];
-  const result = read(source.value, site, md, (line, message) => found.push(`Line ${line}: ${message}`));
-  problems.replaceChildren(...found.map(text => el("li", text)));
-  problems.hidden = !found.length;
+  const result = read(text(), site, md, (line, message, key) => found.push(key ? { line: 0, message: SAY.required[key] } : { line: Math.max(0, line - bodyAt), message }));
+  const broken = brokenLinks(source.value, site.pages).map(link => ({
+    line: link.line,
+    message: link.known ? SAY.linkBare(link.target) : SAY.linkMissing(link.target),
+    fix: link.fix && { from: link.from, to: link.to, before: link.target, after: link.fix },
+  }));
+  showProblems([...found, ...broken]);
+  showSuggestions(tidy(source.value, pasted));
   if (result) {
     preview.innerHTML = article(result);
     enhance(preview);
+    placement(result);
+    searchCard(result);
   }
-  if (!page && !named && result?.title) name.value = slugify(result.title);
-  send.disabled = !ready || !repo || found.length > 0 || !nameOk();
+  checkName(result);
+  send.disabled = !repo || found.length > 0 || !nameOk();
   send.title = !repo ? SAY.noRepo : found.length ? SAY.fix : nameOk() ? "" : SAY.name;
   save();
 }
 
-function copyThenOpen(text, url, message) {
-  const copied = navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error("no clipboard"));
-  window.open(url, "_blank", "noopener");
-  copied.then(() => say(message), () => { source.select(); say(SAY.manual); });
+function caretMark(offset) {
+  const marker = el("span", { textContent: MARK });
+  mirror.replaceChildren(source.value.slice(0, offset), marker, source.value.slice(offset));
+  return marker;
 }
 
-function sendToGitHub() {
-  const text = source.value;
-  if (page) return copyThenOpen(text, `${repo}/edit/main/pages/${page}.md`, SAY.pasteEdit);
-  const empty = `${repo}/new/main/pages?filename=${encodeURIComponent(`${name.value}.md`)}`;
-  const filled = `${empty}&value=${encodeURIComponent(text)}`;
-  if (filled.length > MAX_URL) return copyThenOpen(text, empty, SAY.pasteNew);
-  window.open(filled, "_blank", "noopener");
-  say(SAY.filled);
+function moveTo(line) {
+  const offset = lineStart(source.value, Math.max(0, line));
+  source.focus({ preventScroll: true });
+  source.setSelectionRange(offset, offset);
+  source.scrollTop = caretMark(offset).offsetTop - parseFloat(getComputedStyle(source).paddingTop);
+  source.scrollIntoView({ block: "nearest" });
+  showBlock();
+}
+
+function showBlock() {
+  current = ready ? blockAt(source.value, source.selectionStart) : null;
+  $("block-bar").hidden = !current;
+  if (!current) return closeMenu();
+  $("block-name").textContent = SAY.inBlock(current.info || SAY.untitled);
+  giveOwn.hidden = current.names.length < 2;
+  $("add-sibling").textContent = SAY.add[current.kind];
+}
+
+function openMenu() {
+  menu.replaceChildren(...current.names.map(each => el("button", { type: "button", role: "menuitem", tabIndex: -1, textContent: each, onclick: () => giveTo(each) })));
+  menu.hidden = false;
+  giveOwn.setAttribute("aria-expanded", "true");
+  menu.firstChild.focus();
+}
+
+function closeMenu(refocus) {
+  if (menu.hidden) return;
+  menu.hidden = true;
+  giveOwn.setAttribute("aria-expanded", "false");
+  if (refocus) giveOwn.focus();
+}
+
+function giveTo(each) {
+  closeMenu();
+  const block = blockAt(source.value, source.selectionStart);
+  if (!block) return;
+  apply(separate(source.value, block, each, SAY.step(each)));
+  say(SAY.ownSteps(each));
+}
+
+function addSibling() {
+  const block = blockAt(source.value, source.selectionStart);
+  if (!block) return;
+  apply(sibling(source.value, block, SAY.prompt[block.kind], SAY.emptyStep));
+  say(SAY.named);
 }
 
 function insert(kind) {
-  source.setRangeText(INSERTS[kind], source.selectionStart, source.selectionEnd, "end");
-  source.focus();
+  const result = nest(source.value, source.selectionStart, source.selectionEnd, INSERTS[kind]);
+  apply(result);
+  say(result.raised.map(SAY.raised).join(" "));
+}
+
+function closeLinks() {
+  links.hidden = true;
+  linkAt = null;
+  source.setAttribute("aria-expanded", "false");
+  source.removeAttribute("aria-activedescendant");
+}
+
+function showLinks() {
+  links.replaceChildren(...linkHits.map((entry, i) => {
+    const option = el("li", { id: `link-${i}`, role: "option" }, [el("b", { textContent: entry.title }), el("small", { textContent: entry.section })]);
+    option.setAttribute("aria-selected", String(i === linkPick));
+    option.addEventListener("mousedown", event => event.preventDefault());
+    option.addEventListener("click", () => pickLink(i));
+    return option;
+  }));
+  const marker = caretMark(source.selectionStart);
+  links.style.setProperty("--caret-y", `${marker.offsetTop + marker.offsetHeight - source.scrollTop}px`);
+  links.hidden = false;
+  source.setAttribute("aria-expanded", "true");
+  source.setAttribute("aria-activedescendant", `link-${linkPick}`);
+}
+
+function updateLinks() {
+  const caret = source.selectionStart;
+  const match = caret === source.selectionEnd && source.value.slice(0, caret).match(LINK_OPEN);
+  const from = match ? caret - match[0].length : -1;
+  if (from !== linkShut) linkShut = -1;
+  if (!match || from === linkShut) return closeLinks();
+  if (linkAt?.query !== match[1]) linkPick = 0;
+  linkAt = { from, query: match[1] };
+  linkHits = findPages(site.pages, match[1]).slice(0, LINK_LIMIT);
+  if (!linkHits.length) return closeLinks();
+  showLinks();
+}
+
+function pickLink(i) {
+  const entry = linkHits[i];
+  replace(linkAt.from, source.selectionStart, `[${entry.title}](../${entry.id}/)`);
+  closeLinks();
   render();
 }
 
+const LINK_KEYS = {
+  ArrowDown: () => { linkPick = (linkPick + 1) % linkHits.length; showLinks(); },
+  ArrowUp: () => { linkPick = (linkPick - 1 + linkHits.length) % linkHits.length; showLinks(); },
+  Enter: () => pickLink(linkPick),
+  Escape: () => { linkShut = linkAt.from; closeLinks(); },
+};
+
+function selectTab(tab) {
+  for (const each of document.querySelectorAll('[role="tab"]')) {
+    const chosen = each === tab;
+    each.setAttribute("aria-selected", String(chosen));
+    each.tabIndex = chosen ? 0 : -1;
+    $(each.getAttribute("aria-controls")).hidden = !chosen;
+  }
+  tab.focus();
+}
+
+function help(lead, clicks, whole) {
+  const box = $("send-help");
+  const steps = clicks.flatMap((click, i) => [i ? SAY.then : SAY.press, el("kbd", { textContent: click })]);
+  one(".howto-lead", box).textContent = lead;
+  one(".howto-clicks", box).replaceChildren(...steps, SAY.end);
+  const manual = $("manual-copy");
+  manual.hidden = !whole;
+  box.hidden = false;
+  box.scrollIntoView({ block: "nearest" });
+  say("");
+  if (whole) {
+    manual.value = whole;
+    manual.select();
+  }
+}
+
+function copyThenOpen(whole, url, clicks) {
+  const copied = navigator.clipboard ? navigator.clipboard.writeText(whole) : Promise.reject(new Error("no clipboard"));
+  window.open(url, "_blank", "noopener");
+  copied.then(() => help(SAY.copied, clicks), () => help(SAY.manual, clicks, whole));
+}
+
+function deliver() {
+  $("stale").hidden = true;
+  const whole = text();
+  if (page) {
+    copyThenOpen(whole, `${repo}/edit/main/pages/${page}.md`, CLICKS.edit);
+  } else {
+    const empty = `${repo}/new/main/pages?filename=${encodeURIComponent(`${name.value}.md`)}`;
+    const filled = `${empty}&value=${encodeURIComponent(whole)}`;
+    if (filled.length > MAX_URL) {
+      copyThenOpen(whole, empty, CLICKS.paste);
+    } else {
+      window.open(filled, "_blank", "noopener");
+      help(SAY.filled, CLICKS.filled);
+    }
+  }
+  slotKey = draftKey();
+  drafts.set(slotKey, draftOf(whole, true));
+}
+
+function showStale(latest) {
+  fresh = latest;
+  const list = changes(basis, latest);
+  const rows = list.slice(0, CHANGE_LIMIT).map(change => el("li", { className: change.added ? "added" : "removed" }, [el(change.added ? "ins" : "del", { textContent: change.text })]));
+  const more = list.length > CHANGE_LIMIT ? [el("li", { className: "more", textContent: SAY.more(list.length - CHANGE_LIMIT) })] : [];
+  $("stale-list").replaceChildren(...rows, ...more);
+  $("stale").hidden = false;
+  $("stale").scrollIntoView({ block: "nearest" });
+  say("");
+}
+
+async function refreshLive() {
+  if (!page || !ready) return;
+  const latest = await liveSource(page);
+  if (latest !== null) live = latest;
+}
+
+function sendToGitHub() {
+  $("send-help").hidden = true;
+  const latest = live ?? original;
+  if (page && latest !== basis) return showStale(latest);
+  deliver();
+  refreshLive();
+}
+
+function startFromLive() {
+  const mine = source.value;
+  const next = header(fresh);
+  const prior = values(header(basis).head);
+  const edited = values(head);
+  const keys = new Set([...Object.keys(prior), ...Object.keys(edited)]);
+  head = [...keys].filter(key => prior[key] !== edited[key]).reduce((merged, key) => setField(merged, key, edited[key] ?? ""), next.head);
+  original = fresh;
+  basis = fresh;
+  live = fresh;
+  replace(0, source.value.length, `${next.body.trimEnd()}\n\n${SAY.kept}\n\n${mine}`);
+  fillFields();
+  $("stale").hidden = true;
+  render();
+  say(SAY.merged);
+}
+
+function settleDrafts() {
+  const old = drafts.get(NEW);
+  if (old) {
+    const kept = old.name || slugify(values(header(old.text ?? "").head).title) || UNNAMED;
+    drafts.set(freeKey(NEW_KEY + kept, null), { ...old, name: kept });
+    drafts.drop(NEW);
+  }
+  for (const id of drafts.list()) {
+    if (id.startsWith(NEW_KEY) && drafts.get(id)?.sent && ids.includes(id.slice(NEW_KEY.length))) drafts.drop(id);
+  }
+}
+
+function showDrafts() {
+  const list = drafts.list().map(id => {
+    const isNew = id.startsWith(NEW_KEY);
+    const label = isNew ? SAY.newDraft(values(header(drafts.get(id)?.text ?? "").head).title || SAY.untitled) : site.pages.find(entry => entry.id === id)?.title ?? id;
+    const href = isNew ? `./?new=${encodeURIComponent(id.slice(NEW_KEY.length))}` : `./?page=${encodeURIComponent(id)}`;
+    return el("li", {}, [el("a", { href, textContent: label })]);
+  });
+  one(".drafts-count").textContent = String(list.length);
+  one(".drafts-list").replaceChildren(...list);
+  $("drafts").hidden = !list.length;
+}
+
+async function similar() {
+  const question = $("question-text").value.trim();
+  const id = slugify(question);
+  $("question-name").textContent = question ? `${SAY.fileName(id)} ${SAY.nameCheck[nameProblem(id, ids)]}` : "";
+  if (!question) {
+    $("similar").hidden = true;
+    return;
+  }
+  const hits = await related(question, SIMILAR_LIMIT).catch(() => null);
+  if (hits === null || $("question-text").value.trim() !== question) return;
+  one(".similar-list").replaceChildren(...hits.map(hit => el("a", { className: "result", href: hit.url, target: "_blank", rel: "noopener" }, [
+    el("small", { textContent: hit.meta.section ?? "" }), el("b", { textContent: hit.meta.title }), el("span", { textContent: hit.meta.short ?? "" }),
+  ])));
+  $("similar").hidden = !hits.length;
+}
+
+function showViews(on) {
+  one(".views").hidden = !on;
+  one(".guide").hidden = on;
+}
+
+function askFirst() {
+  ready = false;
+  showViews(false);
+  $("question").hidden = false;
+  $("compose").hidden = true;
+  $("question-text").focus();
+  similar();
+}
+
+function choose(key) {
+  const question = $("question-text").value.trim();
+  if (!question) {
+    say(SAY.askFirst);
+    return $("question-text").focus();
+  }
+  const kind = KINDS[key];
+  const start = header(original);
+  const section = (kind.help && site.sections.find(each => HELP.test(each))) || canon(site.sections, values(start.head).section) || site.sections[0];
+  const door = canon(site.doors, kind.door) ?? "";
+  const set = { title: question, ask: question, door, section, short: "", words: "", order: String(orderIn(section)) };
+  head = Object.entries(set).reduce((next, [each, value]) => setField(next, each, value), start.head);
+  const target = site.pages.find(entry => entry.id === report);
+  source.value = kind.body + (kind.help && target ? `${SAY.report(target.title, target.id)}\n` : "");
+  $("question").hidden = true;
+  $("compose").hidden = false;
+  showViews(true);
+  ready = true;
+  fillFields();
+  render();
+  field("short").focus();
+  say(SAY.started);
+}
+
+function jumpTo(at) {
+  const heading = at && preview.querySelector(`[id="${CSS.escape(at)}"]`);
+  if (heading?.dataset.line) moveTo(Number(heading.dataset.line) - gap(head));
+}
+
+function load(whole) {
+  const parts = header(lf(whole));
+  head = parts.head;
+  source.value = parts.body;
+  fillFields();
+}
+
 async function start() {
-  $("editor-title").textContent = page ? "Edit this page" : "Write a new page";
+  $("editor-title").textContent = page ? SAY.editTitle : SAY.newTitle;
   $("name-field").hidden = Boolean(page);
+  settleDrafts();
+  showDrafts();
   try {
-    const response = await fetch(`../source/${page || NEW}.md`);
+    const response = await fetch(`../source/${page || NEW}.md`, { cache: "no-store" });
     if (!response.ok) throw new Error(String(response.status));
-    original = await response.text();
+    original = lf(await response.text());
   } catch {
     say(SAY.offline);
     return;
   }
-  const draft = store.get(draftKey);
-  source.value = draft?.text ?? original;
+  const draft = page ? drafts.get(page) : wanted && drafts.get(NEW_KEY + wanted);
+  basis = draft?.base ?? original;
+  slotKey = draft ? (page || NEW_KEY + wanted) : null;
+  if (draft && !page) {
+    name.value = draft.name ?? wanted;
+    named = Boolean(draft.named);
+  }
+  load(draft?.text ?? original);
+  if (!page && !draft) {
+    askFirst();
+    say(!repo ? SAY.noRepo : asked ? SAY.missing : "");
+    return;
+  }
   ready = true;
   if (asked && !page) say(SAY.missing);
-  else if (draft && draft.base !== original) say(SAY.moved);
+  else if (page && draft && draft.base !== original) say(SAY.moved);
+  else if (draft?.sent) say(SAY.sentBefore);
   else if (draft) say(SAY.restored);
   if (!repo) say(SAY.noRepo);
+  showViews(true);
   render();
+  jumpTo(params.get("at"));
+  refreshLive();
 }
 
-source.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(render, WAIT); });
+source.addEventListener("input", () => { schedule(); updateLinks(); showBlock(); });
+source.addEventListener("paste", event => {
+  const clip = event.clipboardData?.getData("text/plain").trim() ?? "";
+  pasted = isCommand(clip) && !inFence(source.value, source.selectionStart) ? clip : "";
+});
+source.addEventListener("keydown", event => {
+  if (links.hidden || !LINK_KEYS[event.key]) return;
+  event.preventDefault();
+  LINK_KEYS[event.key]();
+});
+for (const kind of ["keyup", "mouseup"]) source.addEventListener(kind, () => { showBlock(); updateLinks(); });
+source.addEventListener("focus", showBlock);
+source.addEventListener("blur", closeLinks);
+source.addEventListener("scroll", () => { if (!links.hidden) showLinks(); });
+for (const input of document.querySelectorAll(".fields [data-key]")) input.addEventListener(input.tagName === "SELECT" ? "change" : "input", editField);
 name.addEventListener("input", () => { named = true; render(); });
 send.addEventListener("click", sendToGitHub);
-$("reset").addEventListener("click", () => { store.drop(draftKey); source.value = original; named = false; say(""); render(); });
-document.querySelector(".inserts").addEventListener("click", event => {
+addEventListener("focus", refreshLive);
+setInterval(refreshLive, LIVE_REFRESH);
+$("stale-send").addEventListener("click", deliver);
+$("stale-merge").addEventListener("click", startFromLive);
+$("reset").addEventListener("click", () => {
+  drafts.drop(slotKey ?? draftKey());
+  slotKey = null;
+  basis = original;
+  load(original);
+  name.value = "";
+  named = false;
+  pasted = "";
+  $("stale").hidden = true;
+  $("send-help").hidden = true;
+  say("");
+  showDrafts();
+  if (page) render();
+  else askFirst();
+});
+$("question-text").addEventListener("input", () => { clearTimeout(searching); searching = setTimeout(similar, WAIT); });
+$("question-text").addEventListener("keydown", event => { if (event.key === "Enter") one(".kinds button").focus(); });
+one(".kinds").addEventListener("click", event => {
+  const button = event.target.closest("[data-kind]");
+  if (button) choose(button.dataset.kind);
+});
+one(".inserts").addEventListener("click", event => {
   const button = event.target.closest("[data-insert]");
   if (button) insert(button.dataset.insert);
 });
+giveOwn.addEventListener("click", () => (menu.hidden ? openMenu() : closeMenu()));
+$("add-sibling").addEventListener("click", addSibling);
+menu.addEventListener("keydown", event => {
+  const items = [...menu.children];
+  const at = items.indexOf(document.activeElement);
+  const keys = {
+    ArrowDown: () => items[(at + 1) % items.length].focus(),
+    ArrowUp: () => items[(at - 1 + items.length) % items.length].focus(),
+    Home: () => items[0].focus(),
+    End: () => items.at(-1).focus(),
+    Escape: () => closeMenu(true),
+  };
+  if (!keys[event.key]) return;
+  event.preventDefault();
+  keys[event.key]();
+});
+one(".give").addEventListener("focusout", event => { if (!event.currentTarget.contains(event.relatedTarget)) closeMenu(); });
+one(".tabs").addEventListener("click", event => {
+  const tab = event.target.closest('[role="tab"]');
+  if (tab) selectTab(tab);
+});
+one(".tabs").addEventListener("keydown", event => {
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  const at = tabs.indexOf(document.activeElement);
+  const keys = { ArrowRight: at + 1, ArrowLeft: at - 1 + tabs.length, Home: 0, End: tabs.length - 1 };
+  if (!(event.key in keys)) return;
+  event.preventDefault();
+  selectTab(tabs[keys[event.key] % tabs.length]);
+});
+after.addEventListener("change", () => {
+  if (locked()) return say(SAY.brokenHeader);
+  const index = Number(after.value);
+  head = setField(head, "order", String(orderIn(canon(site.sections, values(head).section), index)));
+  render();
+  say(SAY.placed(neighbours[index]?.title));
+});
 preview.addEventListener("click", event => {
   const link = event.target.closest("a[href]");
-  if (!link) return;
-  event.preventDefault();
-  window.open(link.href, "_blank", "noopener");
+  if (link) {
+    event.preventDefault();
+    window.open(link.href, "_blank", "noopener");
+    return;
+  }
+  if (event.target.closest("button")) return;
+  if (event.target.closest("h1")) return field("title").focus();
+  if (event.target.closest(".short")) return field("short").focus();
+  const block = event.target.closest("[data-line]");
+  if (block) moveTo(Number(block.dataset.line) - gap(head));
 });
 addEventListener("pagehide", render);
 start();

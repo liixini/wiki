@@ -104,7 +104,7 @@ mkdirSync(join(OUT, "source"), { recursive: true });
 copyFileSync(join(PAGES, TEMPLATE), join(OUT, "source", TEMPLATE));
 for (const page of pages) writeFileSync(join(OUT, "source", `${page.id}.md`), page.source);
 
-const base = { site: escape(site.title), tagline: escape(site.tagline), report: escape(site.report), repo: escape(site.repo), base: "", scripts: "" };
+const base = { site: escape(site.title), tagline: escape(site.tagline), report: escape(site.report), repo: escape(site.repo), base: "", scripts: "", page: "" };
 const home = `<div class="doors">${doors(site, pages, "./")}</div>`;
 const contribute = root => `<p class="contribute"><a href="${root}edit/?new">Write a new page</a></p>`;
 
@@ -119,7 +119,7 @@ writeFileSync(join(OUT, "404.html"), fill(template, {
   body: `<h1>That page is not here</h1><p class="lead">It may have moved. Search above, or pick the kind of help you need.</p>${home}`,
 }));
 
-const siteData = JSON.stringify({ sections: site.sections, doors: site.doors, pages: pages.map(page => page.id) }).replace(/</g, "\\u003c");
+const siteData = JSON.stringify({ sections: site.sections, doors: site.doors, pages: pages.map(({ id, title, section, order }) => ({ id, title, section, order })) }).replace(/</g, "\\u003c");
 write("edit", fill(template, {
   ...base, root: "../", title: `Edit · ${escape(site.title)}`, description: escape(site.description), nav: nav(site, pages, "", "../"), kind: "editor-page",
   scripts: `<script src="../vendor/markdown-it.min.js" defer></script><script src="../vendor/markdown-it-container.min.js" defer></script><script type="module" src="../editor.js"></script>`,
@@ -128,7 +128,7 @@ write("edit", fill(template, {
 
 pages.forEach((page, index) => {
   write(page.id, fill(template, {
-    ...base, root: "../", title: `${escape(page.title)} · ${escape(site.title)}`, description: escape(page.short), nav: nav(site, pages, page.id, "../"), kind: "page",
+    ...base, root: "../", title: `${escape(page.title)} · ${escape(site.title)}`, description: escape(page.short), nav: nav(site, pages, page.id, "../"), kind: "page", page: ` data-page="${page.id}"`,
     body: `${article(page)}${turn(pages, index, "../")}<a class="edit" href="../edit/?page=${page.id}">Edit this page</a>`,
   }));
 });

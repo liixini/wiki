@@ -3,27 +3,110 @@
   <section class="write" aria-labelledby="editor-title">
     <div class="write-head">
       <h1 id="editor-title">Edit a page</h1>
+      <details class="drafts" id="drafts" hidden>
+        <summary>Your drafts (<span class="drafts-count">0</span>)</summary>
+        <ul class="drafts-list"></ul>
+      </details>
       <a href="../">Back to the wiki</a>
     </div>
-    <label class="name" id="name-field" hidden><span>File name</span><input id="name" autocomplete="off" spellcheck="false"><span>.md</span></label>
-    <div class="inserts" role="toolbar" aria-label="Insert">
-      <button type="button" data-insert="heading">Heading</button>
-      <button type="button" data-insert="steps">Steps</button>
-      <button type="button" data-insert="command">Command</button>
-      <button type="button" data-insert="note">Note</button>
-      <button type="button" data-insert="desktop">Per desktop</button>
+    <div class="question" id="question" hidden>
+      <label class="field"><span>What will your page answer?</span><input id="question-text" autocomplete="off" placeholder="Like: How do I change the wallpaper on a timer?"></label>
+      <div class="choices kinds" role="group" aria-label="What kind of page is it?">
+        <button type="button" class="plate" data-kind="how">How do I…</button>
+        <button type="button" class="plate" data-kind="what">What can it do?</button>
+        <button type="button" class="plate" data-kind="wrong">Something's wrong</button>
+      </div>
+      <p id="question-name" class="hint" aria-live="polite"></p>
+      <section id="similar" class="similar" aria-live="polite" hidden>
+        <h2>Already on the wiki</h2>
+        <div class="similar-list"></div>
+        <p class="hint">Search only knows pages that are already live.</p>
+      </section>
     </div>
-    <textarea id="source" aria-label="The page, written in Markdown" spellcheck="true"></textarea>
-    <div class="write-actions">
-      <button id="send" class="send" type="button" disabled>Send to GitHub</button>
-      <button id="reset" class="quiet" type="button">Start over</button>
+    <div class="compose" id="compose">
+      <div class="fields">
+        <label class="field wide"><span>Title</span><input id="field-title" data-key="title" autocomplete="off"></label>
+        <label class="field wide"><span>In short</span><textarea id="field-short" data-key="short" rows="2" placeholder="One or two sentences that answer the question on their own."></textarea></label>
+        <label class="field"><span>Section</span><select id="field-section" data-key="section"></select></label>
+        <label class="field"><span>On the home page</span><select id="field-door" data-key="door"></select></label>
+        <label class="field wide" id="ask-field"><span>Home page question</span><input id="field-ask" data-key="ask" autocomplete="off"></label>
+        <label class="field wide"><span>Search words</span><input id="field-words" data-key="words" autocomplete="off" placeholder="What people type when they look for this"></label>
+      </div>
+      <label class="name" id="name-field" hidden><span>File name</span><input id="name" autocomplete="off" spellcheck="false"><span>.md</span></label>
+      <p id="name-check" class="hint" aria-live="polite" hidden></p>
+      <div class="inserts" role="toolbar" aria-label="Insert">
+        <button type="button" data-insert="heading">Heading</button>
+        <button type="button" data-insert="steps">Steps</button>
+        <button type="button" data-insert="command">Command</button>
+        <button type="button" data-insert="note">Note</button>
+        <button type="button" data-insert="desktop">Per desktop</button>
+      </div>
+      <div class="block-bar" id="block-bar" hidden>
+        <span id="block-name"></span>
+        <span class="give">
+          <button type="button" class="chip" id="give-own" aria-haspopup="menu" aria-expanded="false" aria-controls="give-menu">Give one its own steps</button>
+          <span class="give-menu" id="give-menu" role="menu" aria-labelledby="give-own" hidden></span>
+        </span>
+        <button type="button" class="chip" id="add-sibling"></button>
+      </div>
+      <div class="source-wrap">
+        <textarea id="source" role="combobox" aria-label="The page text" spellcheck="true" placeholder="Write your page here." aria-autocomplete="list" aria-controls="link-list" aria-expanded="false"></textarea>
+        <div class="mirror" aria-hidden="true"></div>
+        <ul class="links" id="link-list" role="listbox" aria-label="Link to a page" hidden></ul>
+      </div>
+      <div class="write-actions">
+        <button id="send" class="send" type="button" disabled>Send to GitHub</button>
+        <button id="reset" class="quiet" type="button">Start over</button>
+      </div>
+      <p id="note" class="note" role="status" aria-live="polite"></p>
+      <section id="stale" class="stale" role="alert" hidden>
+        <p><strong>This page changed on the wiki since you started.</strong></p>
+        <ul id="stale-list" class="changes"></ul>
+        <div class="write-actions">
+          <button id="stale-merge" class="quiet" type="button">Start from the new page and keep my text below</button>
+          <button id="stale-send" class="quiet" type="button">Send anyway</button>
+        </div>
+      </section>
+      <section id="send-help" class="howto" aria-live="polite" hidden>
+        <p class="howto-lead"></p>
+        <p class="howto-clicks"></p>
+        <textarea id="manual-copy" class="manual" rows="6" readonly aria-label="Your whole page, ready to copy" hidden></textarea>
+        <p class="hint">The first time, GitHub asks you to sign in or make a free account.</p>
+        <p class="hint">Nothing is sent until you press Create pull request.</p>
+      </section>
+      <p class="keep">Your draft is kept in this browser only, until you send it.</p>
     </div>
-    <p id="note" class="note" role="status"></p>
-    <p class="keep">Your draft is kept in this browser only, until you send it.</p>
   </section>
   <section class="look" aria-label="Preview">
-    <p class="look-label">This is how the page will look.</p>
-    <ul id="problems" class="problems" hidden></ul>
-    <div id="preview"></div>
+    <ul id="problems" class="problems" aria-live="polite" aria-label="Problems" hidden></ul>
+    <section id="suggestions" class="suggestions" aria-live="polite" hidden>
+      <h2>Suggestions</h2>
+      <ul class="suggestion-list"></ul>
+    </section>
+    <section class="guide" hidden>
+      <h2>What will your page answer?</h2>
+      <p>Type the question a reader would ask, the way they would ask it. Then pick the kind of page that fits.</p>
+      <p>The page, the sidebar and search previews show up here as soon as you pick.</p>
+    </section>
+    <div class="views">
+      <div class="choices tabs" role="tablist" aria-label="Preview">
+        <button type="button" class="plate" role="tab" id="tab-page" aria-controls="panel-page" aria-selected="true">The page</button>
+        <button type="button" class="plate" role="tab" id="tab-side" aria-controls="panel-side" aria-selected="false" tabindex="-1">In the sidebar</button>
+        <button type="button" class="plate" role="tab" id="tab-search" aria-controls="panel-search" aria-selected="false" tabindex="-1">In search</button>
+      </div>
+      <div role="tabpanel" id="panel-page" aria-labelledby="tab-page">
+        <p class="look-label">This is how the page will look. Click any part to find it in your text.</p>
+        <div id="preview"></div>
+      </div>
+      <div role="tabpanel" id="panel-side" aria-labelledby="tab-side" hidden>
+        <p class="look-label">This is where the page sits in the list of all pages.</p>
+        <div class="placement"><nav class="nav" id="side-look" aria-label="All pages, with your page"></nav></div>
+        <label class="field after"><span>After</span><select id="after"></select></label>
+      </div>
+      <div role="tabpanel" id="panel-search" aria-labelledby="tab-search" hidden>
+        <p class="look-label">This is how the page shows in search results.</p>
+        <div class="results" id="search-look"></div>
+      </div>
+    </div>
   </section>
 </div>
