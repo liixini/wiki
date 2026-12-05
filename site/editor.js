@@ -1,6 +1,6 @@
 import {
   markdown, read, article, slugify, same, lf, broken, header, values, setField, gap, lineCount, lineStart, orderAfter, tooLong, nameProblem,
-  findPages, blockAt, separate, sibling, nest, canSeparate, canSplit, splitTabs, tabStep, tidy, isCommand, inFence, brokenLinks, changes, difference, stash, unstash, shelve, pictureLine,
+  findPages, blockAt, separate, sibling, nest, canSeparate, canSplit, splitTabs, tabStep, modified, tidy, isCommand, inFence, brokenLinks, changes, difference, stash, unstash, shelve, pictureLine,
   lostPictures, findPictures, pictureProblems, pictureKind, gifFrames, webpAnimated, stripWebp, youtube, badVideos, plainVideos, pngAnimated, ownLine, withoutData,
   PICTURE_LIMITS, PICTURE_SAY, TAB,
 } from "./wikitext.js";
@@ -961,7 +961,7 @@ viewTabs.addEventListener("click", event => {
 });
 viewTabs.addEventListener("keydown", event => {
   const tabs = [...viewTabs.querySelectorAll('[role="tab"]')];
-  const next = tabStep(event.key, tabs.indexOf(document.activeElement), tabs.length);
+  const next = tabStep(event.key, tabs.indexOf(document.activeElement), tabs.length, modified(event));
   if (next === null) return;
   event.preventDefault();
   selectTab(tabs[next]);

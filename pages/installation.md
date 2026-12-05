@@ -76,6 +76,8 @@ This already starts the wallpaper service, so you can skip **Start the wallpaper
 :::
 ::::
 
+> Using KDE Plasma? It needs one more package. [Does it work on my desktop?](../desktops/) has the line.
+
 ## Start the wallpaper service
 
 This keeps your wallpaper after a restart.
@@ -84,5 +86,3 @@ This keeps your wallpaper after a restart.
 systemctl --user daemon-reload
 systemctl --user enable --now skwd-walld.service
 ```
-
-> Using KDE Plasma? It needs one more package. [Does it work on my desktop?](../desktops/) has the line.
