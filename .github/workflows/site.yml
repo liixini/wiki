@@ -60,6 +60,9 @@ jobs:
             [[ ${#relative} -le 240 && "$relative" =~ ^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$ ]]
             [[ "/$relative" != */.* ]]
             [[ -f "$path" && ! -L "$path" ]]
+            if [[ "$relative" == media/* ]]; then
+              [[ "$relative" =~ ^media/[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(gif|png|jpg|jpeg|webp)$ ]]
+            fi
             bytes=$(stat -c %s "$path")
             (( bytes <= 8 * 1024 * 1024 ))
             files=$((files + 1))
@@ -73,6 +76,15 @@ jobs:
         with:
           name: wiki-preview
           path: public
+      - name: List the pictures for review
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          {
+            printf '## Pictures in this pull request\n\n'
+            printf 'Download the wiki-preview artifact and open media/ to see the pictures.\n\n'
+            npm run --silent pictures
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Hand the build to Pages
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9

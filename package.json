@@ -5,7 +5,8 @@
   "scripts": {
     "build": "node build.mjs && pagefind --site public",
     "start": "npm run build && pagefind --site public --serve",
-    "test": "node --test test/*.mjs"
+    "test": "node --test test/*.mjs",
+    "pictures": "node scripts/pictures.mjs"
   },
   "devDependencies": {
     "markdown-it": "14.1.0",

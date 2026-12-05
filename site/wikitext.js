@@ -5,9 +5,25 @@ export const RESERVED_IDS = [
   "drafts", "question", "question-text", "question-name", "similar", "compose", "field-title", "field-short", "field-section", "field-door",
   "ask-field", "field-ask", "field-words", "name-check", "block-bar", "block-name", "give-own", "give-menu", "add-sibling", "link-list",
   "send-help", "manual-copy", "stale", "stale-list", "stale-merge", "stale-send", "suggestions", "tab-page", "tab-side", "tab-search",
-  "panel-page", "panel-side", "panel-search", "side-look", "after", "search-look",
+  "panel-page", "panel-side", "panel-search", "side-look", "after", "search-look", "ask-bar", "ask-label", "ask-input", "ask-cancel",
+  "picture-file",
 ];
-export const RESERVED_PAGES = ["pagefind", "fonts", "vendor", "source", "edit", "404"];
+export const RESERVED_PAGES = ["pagefind", "fonts", "vendor", "source", "edit", "media", "404"];
+export const MEDIA = "media";
+export const PICTURE_TYPES = ["gif", "png", "jpeg", "webp"];
+const KIB = 1024;
+export const PICTURE_LIMITS = { bytes: 200 * KIB, count: 8, total: 384 * KIB };
+export const PICTURE_SAY = {
+  type: ({ type }) => `Pictures must be PNG, JPEG, GIF or WebP, not ${type}.`,
+  fake: ({ type }) => `This picture says it is ${type}, but its data is not a ${type} picture.`,
+  big: ({ bytes }) => `This picture is ${kib(bytes)}. Each picture can be at most ${kib(PICTURE_LIMITS.bytes)}.`,
+  count: ({ count }) => `This page has ${count} pictures. A page can have at most ${PICTURE_LIMITS.count}.`,
+  total: ({ total }) => `The pictures on this page add up to ${kib(total)}. A page can carry at most ${kib(PICTURE_LIMITS.total)}.`,
+  lost: ({ token }) => `${token} has no picture. Add the picture again, or delete the line.`,
+  form: () => "This looks like picture data, but it is not a valid PNG, JPEG, GIF or WebP picture. Delete it, or add the picture again with the Picture button.",
+  left: () => "A data: address is still in this page after the pictures were read. Delete it, or add the picture again with the Picture button.",
+};
+const VIDEO_SAY = { caption: "Video on YouTube", play: "Play video" };
 const LIST = ";";
 const RULE = "---";
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
@@ -33,6 +49,41 @@ const LINK = /(?<!!)\[([^\]\n]*)\]\(([^)\s]+)\)/g;
 const DESTINATION = /\]\([^)]*\)/g;
 const BARE_URL = /https?:\/\/\S+/g;
 const PAGE_TARGET = /^(\.\.\/)?([\p{L}\p{N}-]+)(\/?)(#[^\s]*)?$/u;
+const DATA_ANY = /(?<![\p{L}\p{N}_/.:=?&#%-])data:[^)\s]+/giu;
+const DATA_HEAD = /^data:image\/([\w.+-]+);base64,/;
+const STRICT_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const IMAGE_DATA = /(!\[[^\]\n]*\]\()(data:[^)\s]+)(?=[)\s])/g;
+const IMAGE_TOKEN = /(!\[[^\]\n]*\]\()picture:(\d+)(?!\d)/g;
+const TOKEN_WORD = /picture:/gi;
+const TOKEN = "picture:";
+const TOKEN_AT = /picture:(\d+)(?!\d)/g;
+const TOKEN_IMAGE = /!\[[^\]\n]*\]\((picture:(\d+))\)/g;
+const ALT_UNSAFE = /[[\]\\\s]+/g;
+const BASE64 = { group: 4, bytes: 3, pad: /=+$/ };
+const MEDIA_EXT = { gif: "gif", png: "png", jpeg: "jpg", webp: "webp" };
+const MEDIA_TYPES = new Map([["gif", "gif"], ["png", "png"], ["jpg", "jpeg"], ["jpeg", "jpeg"], ["webp", "webp"]]);
+const EXTENSION = /\.([a-z]+)$/;
+const HASH_HEX = 16;
+const SIGNATURES = { png: [0x89, 0x50, 0x4e, 0x47], gif: [0x47, 0x49, 0x46, 0x38], jpeg: [0xff, 0xd8, 0xff] };
+const RIFF = { id: "RIFF", form: "WEBP", formAt: 8, header: 12, chunk: 8, sizeAt: 4, fourcc: 4 };
+const WIDTH = { u16: 2, u24: 3, u32: 4 };
+const BYTE_BITS = 8;
+const WEBP = { anim: "ANIM", extended: "VP8X", lossy: "VP8 ", lossless: "VP8L", metadata: ["EXIF", "XMP "], animated: 0x02, metaFlags: 0x0c };
+const PNG = { widthAt: 16, heightAt: 20, first: 8, chunk: 12, idAt: 4, header: 8, animation: "acTL", data: "IDAT" };
+const GIF = { widthAt: 6, heightAt: 8, flagsAt: 10, header: 13, table: 0x80, depth: 0x07, rgb: 3, image: 0x2c, extension: 0x21, descriptor: 10, localAt: 9, codeSize: 1, label: 2 };
+const VP8 = { widthAt: 26, heightAt: 28, mask: 0x3fff };
+const VP8L = { at: 21, bits: 14, mask: 0x3fff };
+const VP8X = { widthAt: 24, heightAt: 27 };
+const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+const VIDEO_HOSTS = { long: ["youtube.com", "www.youtube.com", "m.youtube.com"], short: ["youtu.be"], embed: ["youtube-nocookie.com", "www.youtube-nocookie.com"] };
+const VIDEO_PATHS = { watch: "/watch", shorts: "shorts", embed: "embed" };
+const VIDEO_SCHEMES = ["http:", "https:"];
+const VIDEO_MAX_START = 86400 * 7;
+const VIDEO_TIME = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/;
+const SECONDS = [3600, 60, 1];
+const WATCH = "https://www.youtube.com/watch?v=";
+const BARE_LINKS = ["linkify", "autolink"];
+const URL_TAIL = /[.,;:!?)\]'"’]+$/;
 
 export const escape = text => String(text).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 export const slugify = text => text.toLowerCase().replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
@@ -66,6 +117,8 @@ function pick(options, field, name, fail) {
   return match ?? field.value;
 }
 
+const kib = bytes => `${Math.ceil(bytes / KIB)} KB`;
+
 export function markdown(MarkdownIt, container, { lines: marked = false } = {}) {
   const md = new MarkdownIt({ html: false, linkify: true, typographer: true });
   for (const kind of CHOICES) {
@@ -85,6 +138,35 @@ export function markdown(MarkdownIt, container, { lines: marked = false } = {}) 
     env.ids.add(id);
     return `<${tokens[i].tag} id="${id}"${self.renderAttrs(tokens[i])}>`;
   };
+  const image = md.renderer.rules.image;
+  md.renderer.rules.image = (tokens, i, options, env, self) => {
+    const size = env.sizes?.[tokens[i].attrGet("src")];
+    if (size) {
+      tokens[i].attrSet("width", String(size[0]));
+      tokens[i].attrSet("height", String(size[1]));
+    }
+    tokens[i].attrSet("loading", "lazy");
+    tokens[i].attrSet("decoding", "async");
+    tokens[i].attrSet("data-pagefind-index-attrs", "alt");
+    return image(tokens, i, options, env, self);
+  };
+  md.core.ruler.push("video", state => {
+    for (let i = state.tokens.length - 3; i >= 0; i--) {
+      const [open, inline, close] = state.tokens.slice(i, i + 3);
+      if (open.type !== "paragraph_open" || open.hidden || close.type !== "paragraph_close") continue;
+      const video = videoOf(inline.children ?? []);
+      if (!video) continue;
+      const token = new state.Token("video", "figure", 0);
+      Object.assign(token, { block: true, map: open.map, level: open.level, meta: video });
+      state.tokens.splice(i, 3, token);
+    }
+  });
+  md.renderer.rules.video = (tokens, i, options, env, self) => {
+    const { id, start, caption } = tokens[i].meta;
+    return `<figure class="video" data-video="${id}" data-start="${start}"${self.renderAttrs(tokens[i])}>`
+      + `<a class="video-frame" href="${escape(watchUrl(id, start))}" data-pagefind-ignore><span class="video-mark" aria-hidden="true"></span>`
+      + `<span class="video-hint">${VIDEO_SAY.play}</span></a><figcaption>${escape(caption)}</figcaption></figure>\n`;
+  };
   if (marked) {
     md.core.ruler.push("source_lines", state => {
       for (const token of state.tokens) {
@@ -95,13 +177,13 @@ export function markdown(MarkdownIt, container, { lines: marked = false } = {}) 
   return md;
 }
 
-export function read(text, site, md, fail) {
+export function read(text, site, md, fail, env = {}) {
   const parsed = split(text, fail);
   if (!parsed) return null;
   const { fields: found, body } = parsed;
   const value = key => found[key]?.value ?? "";
   for (const key of REQUIRED) if (!value(key)) fail(1, `the header needs a ${key}: line`, key);
-  const html = md.render(body, { ids: new Set(RESERVED_IDS) });
+  const html = md.render(body, { ...env, ids: new Set(RESERVED_IDS) });
   if (/<p>:{3,}/.test(html)) fail(1, "a ::: block is not closed properly. A block inside another block needs fewer colons than the outer one");
   return {
     title: value("title"), short: value("short"), words: value("words"), ask: value("ask") || value("title"),
@@ -212,6 +294,19 @@ function fenced(rows) {
     }
   });
   return inside;
+}
+
+function fenceEnd(rows, line) {
+  let open = null;
+  for (let i = 0; i < rows.length; i++) {
+    const tick = rows[i].match(FENCE);
+    if (!open) open = tick ? tick[1] : null;
+    else if (tick && tick[1][0] === open[0] && tick[1].length >= open.length && !tick[2].trim()) {
+      if (i >= line) return i;
+      open = null;
+    }
+  }
+  return rows.length - 1;
 }
 
 export function lineStart(text, line) {
@@ -430,3 +525,265 @@ export function difference(before, after) {
   while (tail < before.length - from && tail < after.length - from && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
   return { from, to: before.length - tail, text: after.slice(from, after.length - tail) };
 }
+
+export function youtube(href) {
+  let url;
+  try {
+    url = new URL(href);
+  } catch {
+    return null;
+  }
+  if (!VIDEO_SCHEMES.includes(url.protocol)) return null;
+  const host = url.hostname.toLowerCase();
+  const [first, ...rest] = url.pathname.split("/").filter(Boolean);
+  let id = null;
+  if (VIDEO_HOSTS.short.includes(host)) id = [first, ...rest].join("/");
+  else if (VIDEO_HOSTS.long.includes(host) && url.pathname === VIDEO_PATHS.watch) id = url.searchParams.get("v") ?? "";
+  else if (VIDEO_HOSTS.long.includes(host) && first === VIDEO_PATHS.shorts) id = rest.join("/");
+  else if (VIDEO_HOSTS.embed.includes(host) && first === VIDEO_PATHS.embed) id = rest.join("/");
+  if (id === null) return null;
+  if (!VIDEO_ID.test(id)) return { id: null };
+  return { id, start: seconds(url.searchParams.get("t") ?? url.searchParams.get("start") ?? "") };
+}
+
+function seconds(time) {
+  const parts = time.match(VIDEO_TIME);
+  if (!parts) return 0;
+  const total = parts.slice(1).reduce((sum, part, i) => sum + Number(part ?? 0) * SECONDS[i], 0);
+  return Number.isFinite(total) ? Math.min(Math.floor(total), VIDEO_MAX_START) : VIDEO_MAX_START;
+}
+
+export const watchUrl = (id, start) => `${WATCH}${id}${start ? `&t=${start}s` : ""}`;
+
+function videoOf(children) {
+  const [first, ...rest] = children;
+  const inside = rest.slice(0, -1);
+  if (first?.type !== "link_open" || rest.at(-1)?.type !== "link_close" || inside.some(child => child.type.startsWith("link_"))) return null;
+  const found = youtube(first.attrGet("href"));
+  if (!found?.id) return null;
+  const words = BARE_LINKS.includes(first.markup) ? "" : inside.map(child => child.content).join("").trim();
+  return { ...found, caption: words || VIDEO_SAY.caption };
+}
+
+export function badVideos(text) {
+  const found = [];
+  eachLine(text, (row, line, offset, plain) => {
+    const links = spansOf(row, DESTINATION);
+    const urls = [
+      ...[...row.matchAll(LINK)].map(match => ({ at: match.index, url: match[2] })),
+      ...[...row.matchAll(BARE_URL)].filter(match => !hits(links, match.index, match.index + 1)).map(match => ({ at: match.index, url: match[0].replace(URL_TAIL, "") })),
+    ];
+    for (const { at, url } of urls) if (plain(at, at + url.length) && youtube(url)?.id === null) found.push({ line: line + 1, url });
+  });
+  return found;
+}
+
+export function plainVideos(md, text) {
+  const found = [];
+  for (const token of md.parse(text, {})) {
+    if (token.type !== "inline" || !token.map) continue;
+    for (const child of token.children ?? []) {
+      const href = child.type === "link_open" ? child.attrGet("href") : null;
+      if (!href || !youtube(href)?.id) continue;
+      const at = Math.max(0, token.content.indexOf(href));
+      found.push({ line: token.map[0] + 1 + lineCount(token.content.slice(0, at)), url: href });
+    }
+  }
+  return found;
+}
+
+const numbers = text => new Set([...text.matchAll(TOKEN_AT)].map(match => Number(match[1])));
+
+function hold(uri, pictures, taken) {
+  const same = [...pictures].find(([, data]) => data === uri);
+  if (same) return same[0];
+  let n = 1;
+  while (pictures.has(n) || taken.has(n)) n++;
+  pictures.set(n, uri);
+  return n;
+}
+
+function inProse(text, pattern, replace) {
+  const rows = text.split("\n");
+  const code = fenced(rows);
+  return rows.map((row, i) => {
+    if (code.has(i)) return row;
+    const spans = codeSpans(row);
+    return row.replace(pattern, (...found) => {
+      const at = found.at(-2);
+      return hits(spans, at, at + found[0].length) ? found[0] : replace(...found);
+    });
+  }).join("\n");
+}
+
+function parseData(uri) {
+  const head = uri.match(DATA_HEAD);
+  const data = head ? uri.slice(head[0].length) : "";
+  return { type: head?.[1] ?? null, data, malformed: !head || !data || !STRICT_BASE64.test(data) };
+}
+
+const pictureUri = uri => {
+  const { type, malformed } = parseData(uri);
+  return !malformed && PICTURE_TYPES.includes(type);
+};
+
+export function stash(text, known = new Map()) {
+  const pictures = new Map(known);
+  const taken = numbers(text);
+  return { text: inProse(text, IMAGE_DATA, (whole, lead, uri) => pictureUri(uri) ? lead + TOKEN + hold(uri, pictures, taken) : whole), pictures };
+}
+
+export function shelve(uri, text, known) {
+  const pictures = new Map(known);
+  return { token: TOKEN + hold(uri, pictures, numbers(text)), pictures };
+}
+
+export const unstash = (text, pictures) => inProse(text, IMAGE_TOKEN, (whole, lead, n) => pictures.has(Number(n)) ? lead + pictures.get(Number(n)) : whole);
+
+export const pictureLine = (description, token) => `![${description.replace(TOKEN_WORD, "picture ").replace(ALT_UNSAFE, " ").trim()}](${token})`;
+
+export function lostPictures(text, pictures) {
+  const found = [];
+  eachLine(text, (row, line, offset, plain) => {
+    for (const match of row.matchAll(TOKEN_IMAGE)) {
+      if (plain(match.index, match.index + match[0].length) && !pictures.has(Number(match[2]))) found.push({ line: line + 1, token: match[1] });
+    }
+  });
+  return found;
+}
+
+export const decodedBytes = data => Math.floor(data.length * BASE64.bytes / BASE64.group) - (data.match(BASE64.pad)?.[0].length ?? 0);
+
+export function findPictures(text) {
+  return [...text.matchAll(DATA_ANY)].map(match => {
+    const found = parseData(match[0]);
+    return { from: match.index, to: match.index + match[0].length, ...found, bytes: found.malformed ? 0 : decodedBytes(found.data) };
+  });
+}
+
+export const dataLeft = html => html.search(DATA_ANY) >= 0;
+
+export function pictureProblems(list) {
+  const good = list.filter(item => !item.malformed);
+  const found = list.flatMap(item => item.malformed ? [{ kind: "form", item }] : [
+    ...(PICTURE_TYPES.includes(item.type) ? [] : [{ kind: "type", item, type: item.type }]),
+    ...(item.bytes > PICTURE_LIMITS.bytes ? [{ kind: "big", item, bytes: item.bytes }] : []),
+  ]);
+  if (good.length > PICTURE_LIMITS.count) found.push({ kind: "count", item: good[PICTURE_LIMITS.count], count: good.length });
+  let total = 0;
+  const over = good.find(item => (total += item.bytes) > PICTURE_LIMITS.total);
+  if (over) found.push({ kind: "total", item: over, total: good.reduce((sum, item) => sum + item.bytes, 0) });
+  return found;
+}
+
+export const mediaName = (hex, type) => `${hex.slice(0, HASH_HEX)}.${MEDIA_EXT[type]}`;
+export const mediaType = name => MEDIA_TYPES.get(name.match(EXTENSION)?.[1]) ?? null;
+
+const ascii = (bytes, at, length) => String.fromCharCode(...bytes.subarray(at, at + length));
+const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+export function pictureKind(bytes) {
+  const found = Object.keys(SIGNATURES).find(type => SIGNATURES[type].every((byte, i) => bytes[i] === byte));
+  if (found) return found;
+  return ascii(bytes, 0, RIFF.id.length) === RIFF.id && ascii(bytes, RIFF.formAt, RIFF.form.length) === RIFF.form ? "webp" : null;
+}
+
+function riffChunks(bytes) {
+  const found = [];
+  const data = view(bytes);
+  for (let at = RIFF.header; at + RIFF.chunk <= bytes.length;) {
+    const size = data.getUint32(at + RIFF.sizeAt, true);
+    const to = Math.min(bytes.length, at + RIFF.chunk + size + (size % 2));
+    found.push({ id: ascii(bytes, at, RIFF.fourcc), from: at, to });
+    at = to;
+  }
+  return found;
+}
+
+export function webpAnimated(bytes) {
+  const chunks = riffChunks(bytes);
+  const extended = chunks.find(chunk => chunk.id === WEBP.extended);
+  return chunks.some(chunk => chunk.id === WEBP.anim) || Boolean(extended && bytes[extended.from + RIFF.chunk] & WEBP.animated);
+}
+
+export function stripWebp(bytes) {
+  const kept = riffChunks(bytes).filter(chunk => !WEBP.metadata.includes(chunk.id));
+  const out = new Uint8Array(RIFF.header + kept.reduce((sum, chunk) => sum + chunk.to - chunk.from, 0));
+  out.set(bytes.subarray(0, RIFF.header));
+  let at = RIFF.header;
+  for (const chunk of kept) {
+    out.set(bytes.subarray(chunk.from, chunk.to), at);
+    if (chunk.id === WEBP.extended) out[at + RIFF.chunk] &= ~WEBP.metaFlags;
+    at += chunk.to - chunk.from;
+  }
+  view(out).setUint32(RIFF.sizeAt, out.length - RIFF.chunk, true);
+  return out;
+}
+
+export function gifFrames(bytes) {
+  const table = flags => (flags & GIF.table ? GIF.rgb * 2 ** ((flags & GIF.depth) + 1) : 0);
+  let at = GIF.header + table(bytes[GIF.flagsAt]);
+  const blocks = () => {
+    while (at < bytes.length && bytes[at]) at += bytes[at] + 1;
+    at++;
+  };
+  let frames = 0;
+  while (at < bytes.length) {
+    if (bytes[at] === GIF.image) {
+      frames++;
+      at += GIF.descriptor + table(bytes[at + GIF.localAt]) + GIF.codeSize;
+    } else if (bytes[at] === GIF.extension) {
+      at += GIF.label;
+    } else {
+      break;
+    }
+    blocks();
+  }
+  return frames;
+}
+
+export function pngAnimated(bytes) {
+  const data = view(bytes);
+  for (let at = PNG.first; at + PNG.header <= bytes.length;) {
+    const id = ascii(bytes, at + PNG.idAt, RIFF.fourcc);
+    if (id === PNG.animation) return true;
+    if (id === PNG.data) return false;
+    at += PNG.chunk + data.getUint32(at);
+  }
+  return false;
+}
+
+export function pictureSize(bytes) {
+  const data = view(bytes);
+  const kind = pictureKind(bytes);
+  const fits = end => bytes.length >= end;
+  if (kind === "png" && fits(PNG.heightAt + WIDTH.u32)) return [data.getUint32(PNG.widthAt), data.getUint32(PNG.heightAt)];
+  if (kind === "gif" && fits(GIF.heightAt + WIDTH.u16)) return [data.getUint16(GIF.widthAt, true), data.getUint16(GIF.heightAt, true)];
+  if (kind !== "webp") return null;
+  const first = ascii(bytes, RIFF.header, RIFF.fourcc);
+  const triple = at => data.getUint16(at, true) + (bytes[at + WIDTH.u16] << BYTE_BITS * WIDTH.u16) + 1;
+  if (first === WEBP.extended && fits(VP8X.heightAt + WIDTH.u24)) return [triple(VP8X.widthAt), triple(VP8X.heightAt)];
+  if (first === WEBP.lossy && fits(VP8.heightAt + WIDTH.u16)) return [data.getUint16(VP8.widthAt, true) & VP8.mask, data.getUint16(VP8.heightAt, true) & VP8.mask];
+  if (first === WEBP.lossless && fits(VP8L.at + WIDTH.u32)) {
+    const bits = data.getUint32(VP8L.at, true);
+    return [(bits & VP8L.mask) + 1, ((bits >>> VP8L.bits) & VP8L.mask) + 1];
+  }
+  return null;
+}
+
+export function ownLine(text, start, stop, line) {
+  let from = start;
+  let to = stop;
+  if (inFence(text, from)) {
+    const rows = text.split("\n");
+    from = to = rows.slice(0, fenceEnd(rows, lineAt(text, from)) + 1).join("\n").length;
+  }
+  const before = text.slice(0, from);
+  const after = text.slice(to);
+  const gapBefore = !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+  const gapAfter = after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
+  const end = before.length + gapBefore.length + line.length + gapAfter.length;
+  return { text: before + gapBefore + line + gapAfter + after, select: [end, end] };
+}
+
+export const withoutData = (text, label) => text.replace(DATA_ANY, label);

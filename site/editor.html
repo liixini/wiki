@@ -40,7 +40,15 @@
         <button type="button" data-insert="command">Command</button>
         <button type="button" data-insert="note">Note</button>
         <button type="button" data-insert="desktop">Per desktop</button>
+        <button type="button" data-add="picture">Picture</button>
+        <button type="button" data-add="video">Video</button>
+        <input type="file" id="picture-file" accept="image/png,image/jpeg,image/gif,image/webp,image/*" multiple hidden>
       </div>
+      <form class="ask-bar" id="ask-bar" hidden>
+        <label class="field"><span id="ask-label"></span><input id="ask-input" autocomplete="off"></label>
+        <button type="submit" class="chip">Add</button>
+        <button type="button" class="chip" id="ask-cancel">Cancel</button>
+      </form>
       <div class="block-bar" id="block-bar" hidden>
         <span id="block-name"></span>
         <span class="give">

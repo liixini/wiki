@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { header, setField, values } from "../site/wikitext.js";
+import { header, setField, values, stash, unstash } from "../site/wikitext.js";
 
 const PAGES = "pages";
 const files = readdirSync(PAGES).filter(name => name.endsWith(".md"));
@@ -16,6 +16,12 @@ for (const file of files) {
     const { head, body } = header(text);
     assert.ok(head, "has a header");
     assert.equal(head + body, text);
+  });
+
+  test(`${file} survives pictures`, () => {
+    const { head, body } = header(text);
+    const { text: shown, pictures } = stash(body);
+    assert.equal(head + unstash(shown, pictures), text);
   });
 
   test(`${file} edits one line`, () => {
