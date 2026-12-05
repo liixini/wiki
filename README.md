@@ -14,6 +14,16 @@ Each page starts with header lines. `title`, `section` and `short` are required;
 
 Every pull request is built automatically. If something is wrong, the build names the file and line and says what to change. Merged pages go live on their own.
 
+## Pictures and videos
+
+- **Add a picture** with the **Picture** button in the editor, or drag a picture onto the text, or paste one. The editor makes it smaller for the web, removes camera and location details, and asks for a short description that readers who cannot see the picture hear instead. Your text shows a short line like `![The picker](picture:1)`; the picture itself travels inside the page, so your change stays one pull request. Delete that line to remove the picture.
+- **Add a video** with the **Video** button and a YouTube link, or paste the link on a line of its own with an empty line above and below. `[A caption](link)` alone on a line gives the video a caption. Readers see a play button, and nothing loads from YouTube until they press it.
+- **Limits:** each picture at most 200 KB, at most 8 pictures and 384 KB of pictures per page. PNG, JPEG, GIF and WebP only. Browsers that cannot make WebP pictures, like Safari, make JPEG ones instead. Moving GIF and WebP pictures are kept as they are, so they must already be under 200 KB. YouTube links must point to one video: `youtube.com/watch?v=`, `youtu.be/`, `youtube.com/shorts/` or `youtube-nocookie.com/embed/`.
+- The build turns each picture into a file in `media/` named after its content. `pages/media/` is the maintainer path: put picture files there by hand and use them as `![Description](../media/name.png)`. Each file there follows the same 200 KB limit, and the build removes camera and location details from WebP files.
+- Each picture is stored twice in the published site: inside `source/*.md`, so the editor can open the page again, and as the file in `media/`. Every edit to a page with pictures adds that page's whole text, pictures included, to git history again, so keep pictures small.
+- The limits are set conservatively because GitHub does not document how large a file its web editor handles.
+- On a pull request, the Site workflow lists each page's pictures in the run's summary. Download the `wiki-preview` artifact and open `media/` to see them. Run `npm run build && npm run pictures` to print the same table on your computer.
+
 ## Sections and home doors
 
 The sections in the sidebar and the three questions on the home page are listed in `site.txt`. Add a section there before using it in a page.

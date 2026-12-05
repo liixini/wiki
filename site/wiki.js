@@ -7,6 +7,8 @@ const DRAFT = `${STORE}draft:`;
 const LIMIT = 6;
 const WAIT = 120;
 const COPIED_FOR = 1600;
+const EMBED = "https://www.youtube-nocookie.com/embed/";
+const PLAYER = { allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", referrer: "strict-origin-when-cross-origin" };
 const WORD = /[\p{L}\p{N}]{4,}/gu;
 const STOPWORDS = new Set(["with", "that", "your", "this", "from", "have", "what", "when", "where", "which", "there", "they", "them", "then", "than", "into", "does", "about", "want", "wont", "will", "just", "like", "some", "after", "before", "also", "only", "very", "been", "were", "would", "could", "should", "make", "page", "wiki"]);
 const style = getComputedStyle(document.documentElement);
@@ -56,7 +58,7 @@ export async function related(text, limit) {
 
 export const drafts = {
   get: id => { try { return JSON.parse(localStorage.getItem(DRAFT + id)); } catch { return null; } },
-  set: (id, draft) => { try { localStorage.setItem(DRAFT + id, JSON.stringify(draft)); } catch {} },
+  set: (id, draft) => { try { localStorage.setItem(DRAFT + id, JSON.stringify(draft)); return true; } catch { return false; } },
   drop: id => { try { localStorage.removeItem(DRAFT + id); } catch {} },
   list: () => {
     try { return Object.keys(localStorage).filter(key => key.startsWith(DRAFT)).sort().map(key => key.slice(DRAFT.length)); } catch { return []; }
@@ -90,6 +92,26 @@ function copyButtons(scope) {
       }
     });
     pre.append(button);
+  }
+}
+
+const VIDEO = { play: caption => `Play video: ${caption}`, title: caption => `YouTube video: ${caption}` };
+
+function videos(scope) {
+  for (const figure of $$("figure.video", scope)) {
+    const link = $("a.video-frame", figure);
+    if (!link) continue;
+    const caption = $("figcaption", figure).textContent;
+    const play = el("button", { className: "video-frame", type: "button", ariaLabel: VIDEO.play(caption) }, [...link.childNodes]);
+    play.addEventListener("click", () => {
+      const frame = el("iframe", {
+        className: "video-frame", src: `${EMBED}${figure.dataset.video}?autoplay=1&start=${Number(figure.dataset.start) || 0}`, title: VIDEO.title(caption),
+        allow: PLAYER.allow, allowFullscreen: true, referrerPolicy: PLAYER.referrer,
+      });
+      play.replaceWith(frame);
+      frame.focus();
+    });
+    link.replaceWith(play);
   }
 }
 
@@ -252,6 +274,7 @@ function menu() {
 export function enhance(scope) {
   copyButtons(scope);
   choosers(scope);
+  videos(scope);
 }
 
 enhance(document);

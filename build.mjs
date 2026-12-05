@@ -1,8 +1,12 @@
-import { readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync, cpSync, copyFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync, cpSync, copyFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join, basename } from "node:path";
 import MarkdownIt from "markdown-it";
 import container from "markdown-it-container";
-import { RESERVED_PAGES, escape, slugify, list, lines, fields, markdown, read, article } from "./site/wikitext.js";
+import {
+  RESERVED_PAGES, MEDIA, PICTURE_SAY, PICTURE_TYPES, escape, slugify, list, lines, fields, markdown, read, article, lineCount, findPictures, pictureProblems,
+  pictureKind, pictureSize, mediaName, mediaType, lostPictures, stripWebp, dataLeft, PICTURE_LIMITS,
+} from "./site/wikitext.js";
 
 const PAGES = "pages";
 const SITE = "site";
@@ -11,6 +15,8 @@ const HOME = "index";
 const TEMPLATE = "_template.md";
 const REPO = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/;
 const BASE = /^\/([\w.-]+\/)*$/;
+const MEDIA_FILE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
+const FROM_PAGE = `../${MEDIA}/`;
 const VENDOR = {
   "markdown-it.min.js": "node_modules/markdown-it/dist/markdown-it.min.js",
   "markdown-it-container.min.js": "node_modules/markdown-it-container/dist/markdown-it-container.min.js",
@@ -37,6 +43,56 @@ function readSite() {
   };
 }
 
+const media = new Map();
+const sizes = {};
+
+function keepMedia(name, bytes) {
+  media.set(name, bytes);
+  const size = pictureSize(bytes);
+  if (size) sizes[FROM_PAGE + name] = size;
+}
+
+function mediaBytes(path, type, fail) {
+  const raw = readFileSync(path);
+  const bytes = type === "webp" ? Buffer.from(stripWebp(raw)) : raw;
+  if (bytes.length > PICTURE_LIMITS.bytes) fail(1, PICTURE_SAY.big({ bytes: bytes.length }));
+  return bytes;
+}
+
+function readMedia() {
+  const folder = join(PAGES, MEDIA);
+  if (!existsSync(folder)) return;
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const { name } = entry;
+    const fail = failIn(join(folder, name));
+    const type = mediaType(name);
+    if (!entry.isFile()) fail(1, "only picture files go in this folder, no folders or links");
+    else if (!MEDIA_FILE.test(name) || !type) fail(1, "name pictures with letters, digits, dots, dashes and underscores, ending in .gif, .png, .jpg, .jpeg or .webp");
+    else if (pictureKind(readFileSync(join(folder, name))) !== type) fail(1, PICTURE_SAY.fake({ type }));
+    else keepMedia(name, mediaBytes(join(folder, name), type, fail));
+  }
+}
+
+function pictures(source, fail) {
+  const found = findPictures(source);
+  const lineOf = at => lineCount(source.slice(0, at)) + 1;
+  for (const problem of pictureProblems(found)) fail(lineOf(problem.item.from), PICTURE_SAY[problem.kind](problem));
+  for (const lost of lostPictures(source, new Map())) fail(lost.line, PICTURE_SAY.lost(lost));
+  let text = source;
+  for (const item of found.toReversed()) {
+    if (item.malformed || !PICTURE_TYPES.includes(item.type)) continue;
+    const bytes = Buffer.from(item.data, "base64");
+    if (pictureKind(bytes) !== item.type) {
+      fail(lineOf(item.from), PICTURE_SAY.fake(item));
+      continue;
+    }
+    const name = mediaName(createHash("sha256").update(bytes).digest("hex"), item.type);
+    keepMedia(name, bytes);
+    text = text.slice(0, item.from) + FROM_PAGE + name + text.slice(item.to);
+  }
+  return text;
+}
+
 function readPages(site, md) {
   return readdirSync(PAGES).filter(name => name.endsWith(".md") && !name.startsWith("_")).map(name => {
     const file = join(PAGES, name);
@@ -44,7 +100,9 @@ function readPages(site, md) {
     const fail = failIn(file);
     if (RESERVED_PAGES.includes(id) || slugify(id) !== id) fail(1, `rename the file: use lowercase words joined by dashes, and not ${RESERVED_PAGES.join(", ")}`);
     const source = readFileSync(file, "utf8");
-    const page = read(source, site, md, fail);
+    const failed = errors.length;
+    const page = read(pictures(source, fail), site, md, fail, { sizes });
+    if (page && errors.length === failed && dataLeft(page.html)) fail(1, PICTURE_SAY.left());
     return page && { ...page, id, source };
   }).filter(Boolean);
 }
@@ -87,6 +145,7 @@ function write(path, html) {
 
 const site = readSite();
 const md = markdown(MarkdownIt, container);
+readMedia();
 const pages = ordered(site, readPages(site, md));
 if (site.report && !pages.some(page => page.id === site.report)) failIn("site.txt")(1, `report: names a page that does not exist: ${site.report}`);
 if (errors.length) {
@@ -103,6 +162,8 @@ for (const [name, source] of Object.entries(VENDOR)) copyFileSync(source, join(O
 mkdirSync(join(OUT, "source"), { recursive: true });
 copyFileSync(join(PAGES, TEMPLATE), join(OUT, "source", TEMPLATE));
 for (const page of pages) writeFileSync(join(OUT, "source", `${page.id}.md`), page.source);
+if (media.size) mkdirSync(join(OUT, MEDIA), { recursive: true });
+for (const [name, bytes] of media) writeFileSync(join(OUT, MEDIA, name), bytes);
 
 const base = { site: escape(site.title), tagline: escape(site.tagline), report: escape(site.report), repo: escape(site.repo), base: "", scripts: "", page: "" };
 const home = `<div class="doors">${doors(site, pages, "./")}</div>`;

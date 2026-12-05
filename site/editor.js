@@ -1,6 +1,8 @@
 import {
   markdown, read, article, slugify, same, lf, broken, header, values, setField, gap, lineCount, lineStart, orderAfter, tooLong, nameProblem,
-  findPages, blockAt, separate, sibling, nest, tidy, isCommand, inFence, brokenLinks, changes, difference,
+  findPages, blockAt, separate, sibling, nest, tidy, isCommand, inFence, brokenLinks, changes, difference, stash, unstash, shelve, pictureLine,
+  lostPictures, findPictures, pictureProblems, pictureKind, gifFrames, webpAnimated, stripWebp, youtube, badVideos, plainVideos, pngAnimated, ownLine, withoutData,
+  PICTURE_LIMITS, PICTURE_SAY,
 } from "./wikitext.js";
 import { el, enhance, related, drafts, liveSource } from "./wiki.js";
 
@@ -16,6 +18,17 @@ const CHANGE_LIMIT = 40;
 const LINK_OPEN = /\[\[([^[\]\n]*)$/;
 const HELP = /\bhelp\b/i;
 const MARK = "​";
+const PICTURE_WIDTH = 1600;
+const PICTURE_MIN_WIDTH = 320;
+const QUALITIES = [0.9, 0.82, 0.74, 0.66, 0.58, 0.5];
+const SHRINK = 0.8;
+const WEBP = "image/webp";
+const JPEG = "image/jpeg";
+const BACKDROP = "#ffffff";
+const DATA = "data:";
+const FILE_STEM = /\.[^.]*$/;
+const FILE_GAPS = /[-_\s]+/g;
+const FULL = ["count", "total"];
 const SAY = {
   editTitle: "Edit this page",
   newTitle: "Write a new page",
@@ -72,6 +85,25 @@ const SAY = {
   step: name => `- Steps for ${name}.`,
   emptyStep: "- The steps go here.",
   report: (title, id) => `If none of this helps, see [${title}](../${id}/).`,
+  tooBig: "This draft is too big to keep in this browser, so it is lost if you close the page. Send it to GitHub before you leave.",
+  picture: {
+    working: "Making the picture ready for the web…",
+    describe: "Describe the picture for someone who cannot see it",
+    default: "Screenshot",
+    added: "Picture added. Your text shows only a short name for it, and the picture itself travels with your page.",
+    unusable: name => `${name} is not a picture the wiki can use. Use a PNG, JPEG, GIF or WebP picture.`,
+    moving: "Moving pictures cannot be made smaller here.",
+    tooDetailed: name => `${name} could not be made small enough. Crop it and try again.`,
+    full: "This page cannot take another picture.",
+    data: "(picture)",
+    firstFrame: "Only the first frame of this moving PNG is kept.",
+  },
+  video: {
+    ask: "Paste the link to the YouTube video",
+    added: "Video added. Readers see a play button, and nothing loads from YouTube until they press it.",
+    plain: "This YouTube link shows as a plain link. Put it on its own line to show a player.",
+    bad: url => `The YouTube link "${url}" does not point to a video, so it shows as a plain link. Copy the link from the Share button under the video.`,
+  },
 };
 const CLICKS = {
   edit: ["Ctrl A", "Ctrl V", "Commit changes…", "Propose changes", "Create pull request"],
@@ -110,6 +142,11 @@ const links = $("link-list");
 const menu = $("give-menu");
 const giveOwn = $("give-own");
 const after = $("after");
+const askBar = $("ask-bar");
+const askInput = $("ask-input");
+const pictureFile = $("picture-file");
+const OUTPUT = document.createElement("canvas").toDataURL(WEBP).startsWith(DATA + WEBP) ? WEBP : JPEG;
+const blobs = new Map();
 const params = new URLSearchParams(location.search);
 const asked = params.get("page") ?? "";
 const page = ids.includes(asked) ? asked : "";
@@ -132,9 +169,17 @@ let linkPick = 0;
 let linkShut = -1;
 let timer;
 let searching;
+let stored = new Map();
+let pendingAsk = null;
+let homeless = false;
 
 const say = text => { note.textContent = text; };
-const text = () => head + source.value;
+const text = () => head + unstash(source.value, stored);
+const shown = n => new RegExp(`picture:${n}(?!\\d)`).test(source.value);
+const looks = () => head + unstash(source.value, new Map([...stored].filter(([n]) => shown(n)).flatMap(([n, uri]) => {
+  const url = blobUrl(uri);
+  return url ? [[n, url]] : [];
+})));
 const nameOk = () => page || !nameProblem(name.value, ids);
 const canon = (options, value) => options.find(option => same(option) === same(value ?? ""));
 const schedule = () => { clearTimeout(timer); timer = setTimeout(render, WAIT); };
@@ -192,6 +237,13 @@ function draftOf(whole, sent) {
   return { base: basis, text: whole, ...(!page && { name: name.value, named }), ...(sent && { sent: true }) };
 }
 
+function keep(key, draft) {
+  const kept = drafts.set(key, draft);
+  if (!kept) drafts.drop(key);
+  if (!kept && !homeless) say(SAY.tooBig);
+  homeless = !kept;
+}
+
 function save() {
   if (!ready) return;
   const whole = text();
@@ -201,7 +253,33 @@ function save() {
   if (previous !== key) drafts.drop(previous);
   slotKey = key;
   if (whole === original) return drafts.drop(key);
-  drafts.set(key, draftOf(whole, before?.sent && before.text === whole));
+  keep(key, draftOf(whole, before?.sent && before.text === whole));
+}
+
+function blobUrl(uri) {
+  if (!blobs.has(uri)) {
+    const [meta, data] = uri.split(",");
+    try {
+      const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0));
+      blobs.set(uri, URL.createObjectURL(new Blob([bytes], { type: meta.slice(DATA.length, meta.indexOf(";")) })));
+    } catch {
+      return null;
+    }
+  }
+  return blobs.get(uri);
+}
+
+function dropUnusedBlobs(body) {
+  for (const [uri, url] of blobs) {
+    if (body.includes(uri)) continue;
+    URL.revokeObjectURL(url);
+    blobs.delete(uri);
+  }
+}
+
+function forgetBlobs() {
+  for (const url of blobs.values()) URL.revokeObjectURL(url);
+  blobs.clear();
 }
 
 function replace(from, to, insert) {
@@ -295,13 +373,24 @@ function render() {
   if (!ready) return;
   const bodyAt = lineCount(head);
   const found = [];
-  const result = read(text(), site, md, (line, message, key) => found.push(key ? { line: 0, message: SAY.required[key] } : { line: Math.max(0, line - bodyAt), message }));
+  const result = read(looks(), site, md, (line, message, key) => found.push(key ? { line: 0, message: SAY.required[key] } : { line: Math.max(0, line - bodyAt), message }));
+  const body = unstash(source.value, stored);
+  const blocking = [
+    ...found,
+    ...lostPictures(source.value, stored).map(lost => ({ line: lost.line, message: PICTURE_SAY.lost(lost) })),
+    ...pictureProblems(findPictures(body)).map(problem => ({ line: lineCount(body.slice(0, problem.item.from)) + 1, message: PICTURE_SAY[problem.kind](problem) })),
+  ];
   const broken = brokenLinks(source.value, site.pages).map(link => ({
     line: link.line,
     message: link.known ? SAY.linkBare(link.target) : SAY.linkMissing(link.target),
     fix: link.fix && { from: link.from, to: link.to, before: link.target, after: link.fix },
   }));
-  showProblems([...found, ...broken]);
+  const videos = [
+    ...badVideos(source.value).map(video => ({ line: video.line, message: SAY.video.bad(video.url) })),
+    ...plainVideos(md, source.value).map(video => ({ line: video.line, message: SAY.video.plain })),
+  ];
+  dropUnusedBlobs(body);
+  showProblems([...blocking, ...broken, ...videos]);
   showSuggestions(tidy(source.value, pasted));
   if (result) {
     preview.innerHTML = article(result);
@@ -310,8 +399,8 @@ function render() {
     searchCard(result);
   }
   checkName(result);
-  send.disabled = !repo || found.length > 0 || !nameOk();
-  send.title = !repo ? SAY.noRepo : found.length ? SAY.fix : nameOk() ? "" : SAY.name;
+  send.disabled = !repo || blocking.length > 0 || !nameOk();
+  send.title = !repo ? SAY.noRepo : blocking.length ? SAY.fix : nameOk() ? "" : SAY.name;
   save();
 }
 
@@ -367,6 +456,115 @@ function addSibling() {
   apply(sibling(source.value, block, SAY.prompt[block.kind], SAY.emptyStep));
   say(SAY.named);
 }
+
+function ask(label, value) {
+  finishAsk(null);
+  $("ask-label").textContent = label;
+  askInput.value = value;
+  askBar.hidden = false;
+  askInput.focus();
+  askInput.select();
+  return new Promise(resolve => { pendingAsk = resolve; });
+}
+
+function finishAsk(answer) {
+  const resolve = pendingAsk;
+  pendingAsk = null;
+  askBar.hidden = true;
+  resolve?.(answer);
+}
+
+function closeAsk(answer) {
+  finishAsk(answer);
+  source.focus();
+}
+
+const dataUri = blob => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(blob);
+});
+
+async function encode(bitmap, name) {
+  const canvas = document.createElement("canvas");
+  for (let width = Math.min(bitmap.width, PICTURE_WIDTH); width >= Math.min(bitmap.width, PICTURE_MIN_WIDTH); width *= SHRINK) {
+    canvas.width = Math.round(width);
+    canvas.height = Math.max(1, Math.round(bitmap.height * width / bitmap.width));
+    const context = canvas.getContext("2d");
+    if (OUTPUT === JPEG) {
+      context.fillStyle = BACKDROP;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    for (const quality of QUALITIES) {
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, OUTPUT, quality));
+      if (blob && blob.size <= PICTURE_LIMITS.bytes) return { blob, type: OUTPUT.slice(OUTPUT.indexOf("/") + 1) };
+    }
+  }
+  return { problem: SAY.picture.tooDetailed(name) };
+}
+
+async function prepare(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const kind = pictureKind(bytes);
+  if ((kind === "gif" && gifFrames(bytes) > 1) || (kind === "webp" && webpAnimated(bytes))) {
+    const kept = kind === "webp" ? stripWebp(bytes) : bytes;
+    if (kept.length > PICTURE_LIMITS.bytes) return { problem: `${SAY.picture.moving} ${PICTURE_SAY.big({ bytes: kept.length })}` };
+    return { blob: new Blob([kept], { type: `image/${kind}` }), type: kind };
+  }
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) return { problem: SAY.picture.unusable(file.name) };
+  try {
+    const made = await encode(bitmap, file.name);
+    return kind === "png" && pngAnimated(bytes) ? { ...made, note: SAY.picture.firstFrame } : made;
+  } finally {
+    bitmap.close();
+  }
+}
+
+const describe = name => name.replace(FILE_STEM, "").replace(FILE_GAPS, " ").trim() || SAY.picture.default;
+
+async function addPictures(files, pasted) {
+  for (const file of files) {
+    const from = source.selectionStart;
+    const to = source.selectionEnd;
+    say(SAY.picture.working);
+    const made = await prepare(file);
+    if (made.problem) {
+      say(made.problem);
+      continue;
+    }
+    const full = pictureProblems([...findPictures(unstash(source.value, stored)), { type: made.type, bytes: made.blob.size }]).find(problem => FULL.includes(problem.kind));
+    if (full) {
+      say(`${SAY.picture.full} ${PICTURE_SAY[full.kind](full)}`);
+      continue;
+    }
+    const uri = await dataUri(made.blob);
+    const words = await ask(SAY.picture.describe, pasted ? SAY.picture.default : describe(file.name));
+    if (words === null) {
+      say("");
+      continue;
+    }
+    const kept = shelve(uri, source.value, stored);
+    stored = kept.pictures;
+    if (!blobs.has(uri)) blobs.set(uri, URL.createObjectURL(made.blob));
+    apply(ownLine(source.value, from, to, pictureLine(words || SAY.picture.default, kept.token)));
+    say(made.note ? `${SAY.picture.added} ${made.note}` : SAY.picture.added);
+  }
+}
+
+async function addVideo() {
+  const from = source.selectionStart;
+  const to = source.selectionEnd;
+  const link = await ask(SAY.video.ask, "");
+  if (!link) return;
+  if (!youtube(link)?.id) return say(SAY.video.bad(link));
+  apply(ownLine(source.value, from, to, link));
+  say(SAY.video.added);
+}
+
+const ADDS = { picture: () => pictureFile.click(), video: addVideo };
 
 function insert(kind) {
   const result = nest(source.value, source.selectionStart, source.selectionEnd, INSERTS[kind]);
@@ -471,13 +669,13 @@ function deliver() {
     }
   }
   slotKey = draftKey();
-  drafts.set(slotKey, draftOf(whole, true));
+  keep(slotKey, draftOf(whole, true));
 }
 
 function showStale(latest) {
   fresh = latest;
   const list = changes(basis, latest);
-  const rows = list.slice(0, CHANGE_LIMIT).map(change => el("li", { className: change.added ? "added" : "removed" }, [el(change.added ? "ins" : "del", { textContent: change.text })]));
+  const rows = list.slice(0, CHANGE_LIMIT).map(change => el("li", { className: change.added ? "added" : "removed" }, [el(change.added ? "ins" : "del", { textContent: withoutData(change.text, SAY.picture.data) })]));
   const more = list.length > CHANGE_LIMIT ? [el("li", { className: "more", textContent: SAY.more(list.length - CHANGE_LIMIT) })] : [];
   $("stale-list").replaceChildren(...rows, ...more);
   $("stale").hidden = false;
@@ -509,7 +707,9 @@ function startFromLive() {
   original = fresh;
   basis = fresh;
   live = fresh;
-  replace(0, source.value.length, `${next.body.trimEnd()}\n\n${SAY.kept}\n\n${mine}`);
+  const shown = stash(`${next.body.trimEnd()}\n\n${SAY.kept}\n\n${mine}`, stored);
+  stored = shown.pictures;
+  replace(0, source.value.length, shown.text);
   fillFields();
   $("stale").hidden = true;
   render();
@@ -601,8 +801,10 @@ function jumpTo(at) {
 
 function load(whole) {
   const parts = header(lf(whole));
+  const shown = stash(parts.body);
   head = parts.head;
-  source.value = parts.body;
+  source.value = shown.text;
+  stored = shown.pictures;
   fillFields();
 }
 
@@ -646,8 +848,23 @@ async function start() {
 
 source.addEventListener("input", () => { schedule(); updateLinks(); showBlock(); });
 source.addEventListener("paste", event => {
+  const files = [...(event.clipboardData?.files ?? [])];
+  if (files.length && !event.clipboardData.getData("text/plain")) {
+    event.preventDefault();
+    addPictures(files, true);
+    return;
+  }
   const clip = event.clipboardData?.getData("text/plain").trim() ?? "";
   pasted = isCommand(clip) && !inFence(source.value, source.selectionStart) ? clip : "";
+});
+source.addEventListener("dragover", event => {
+  if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+});
+source.addEventListener("drop", event => {
+  const files = [...(event.dataTransfer?.files ?? [])];
+  if (!files.length) return;
+  event.preventDefault();
+  addPictures(files, false);
 });
 source.addEventListener("keydown", event => {
   if (links.hidden || !LINK_KEYS[event.key]) return;
@@ -673,6 +890,8 @@ $("reset").addEventListener("click", () => {
   name.value = "";
   named = false;
   pasted = "";
+  forgetBlobs();
+  closeAsk(null);
   $("stale").hidden = true;
   $("send-help").hidden = true;
   say("");
@@ -689,7 +908,20 @@ one(".kinds").addEventListener("click", event => {
 one(".inserts").addEventListener("click", event => {
   const button = event.target.closest("[data-insert]");
   if (button) insert(button.dataset.insert);
+  const add = event.target.closest("[data-add]");
+  if (add) ADDS[add.dataset.add]();
 });
+pictureFile.addEventListener("change", () => {
+  const files = [...pictureFile.files];
+  pictureFile.value = "";
+  addPictures(files, false);
+});
+askBar.addEventListener("submit", event => {
+  event.preventDefault();
+  closeAsk(askInput.value.trim());
+});
+$("ask-cancel").addEventListener("click", () => closeAsk(null));
+askInput.addEventListener("keydown", event => { if (event.key === "Escape") closeAsk(null); });
 giveOwn.addEventListener("click", () => (menu.hidden ? openMenu() : closeMenu()));
 $("add-sibling").addEventListener("click", addSibling);
 menu.addEventListener("keydown", event => {
