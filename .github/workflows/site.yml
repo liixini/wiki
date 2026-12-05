@@ -5,13 +5,14 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: site-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -35,36 +36,59 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Validate static files
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install build tools
+        run: npm ci
+      - name: Build the wiki
+        run: npm run build
+      - name: Validate built files
         run: |
           set -euo pipefail
-          test -s site/index.html
-          test -s site/site.css
-          git ls-tree -rzt --long HEAD > "$TMPDIR/tree"
-          entries=0 total=0 files=0 site_bytes=0
-          while IFS= read -r -d '' entry; do
-            metadata=${entry%%$'\t'*}
-            path=${entry#*$'\t'}
-            read -r mode kind object bytes <<< "$metadata"
-            entries=$((entries + 1))
-            (( entries <= 2047 ))
-            [[ "$path" != *\\* ]]
-            [[ "${path##*/}" != .gitattributes ]]
-            if [[ "$kind" == tree ]]; then continue; fi
-            [[ "$kind" == blob && "$mode" == 100644 || "$kind" == blob && "$mode" == 100755 ]]
-            (( bytes <= 8 * 1024 * 1024 ))
-            total=$((total + bytes))
-            (( total <= 64 * 1024 * 1024 ))
-            if [[ "$path" != site/* ]]; then continue; fi
-            relative=${path#site/}
+          test -s public/index.html
+          test -s public/404.html
+          test -s public/wiki.css
+          test -s public/pagefind/pagefind.js
+          files=0 site_bytes=0
+          while IFS= read -r -d '' path; do
+            relative=${path#public/}
             [[ ${#relative} -le 240 && "$relative" =~ ^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$ ]]
             [[ "/$relative" != */.* ]]
             [[ -f "$path" && ! -L "$path" ]]
+            bytes=$(stat -c %s "$path")
+            (( bytes <= 8 * 1024 * 1024 ))
             files=$((files + 1))
             site_bytes=$((site_bytes + bytes))
             (( files <= 1000 && site_bytes <= 50 * 1024 * 1024 ))
-          done < "$TMPDIR/tree"
-          (( files >= 2 ))
-          git archive --format=tar.gz HEAD > "$TMPDIR/source.tar.gz"
-          (( $(stat -c %s "$TMPDIR/source.tar.gz") <= 16 * 1024 * 1024 ))
-          printf 'Validated %s static files (%s bytes)\n' "$files" "$site_bytes"
+          done < <(find public -type f -print0)
+          printf 'Validated %s built files (%s bytes)\n' "$files" "$site_bytes"
+      - name: Keep the build for review
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wiki-preview
+          path: public
+      - name: Hand the build to Pages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        with:
+          path: public
+
+  deploy:
+    name: Publish to Pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346

@@ -1,0 +1,171 @@
+const ROOT = document.documentElement.dataset.root;
+const REPORT = document.documentElement.dataset.report;
+const STORE = "skwd-wiki:";
+const LIMIT = 6;
+const WAIT = 120;
+const COPIED_FOR = 1600;
+const style = getComputedStyle(document.documentElement);
+const narrow = matchMedia(`(max-width:${style.getPropertyValue("--narrow").trim()})`);
+
+const $ = (selector, scope = document) => scope.querySelector(selector);
+const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
+const el = (tag, props = {}, children = []) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+const remember = {
+  get: key => { try { return localStorage.getItem(STORE + key); } catch { return null; } },
+  set: (key, value) => { try { localStorage.setItem(STORE + key, value); } catch {} },
+};
+const url = href => new URL(href, document.baseURI);
+const path = href => url(href).pathname;
+
+function copyButtons() {
+  for (const pre of $$("article pre")) {
+    const text = (pre.querySelector("code") ?? pre).textContent.trim();
+    const button = el("button", { className: "copy", type: "button", textContent: "Copy", ariaLabel: "Copy this command" });
+    let timer;
+    button.addEventListener("click", async () => {
+      clearTimeout(timer);
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = "Copied";
+        button.classList.add("done");
+        timer = setTimeout(() => { button.textContent = "Copy"; button.classList.remove("done"); }, COPIED_FOR);
+      } catch {
+        getSelection().selectAllChildren(pre.querySelector("code") ?? pre);
+        button.textContent = "Press Ctrl+C";
+      }
+    });
+    pre.append(button);
+  }
+}
+
+const ASK = { desktop: "Pick your desktop to see only its steps.", linux: "Pick your Linux version to see only its steps." };
+
+function choosers() {
+  const groups = [];
+  for (const option of $$("article .option")) {
+    const previous = option.previousElementSibling;
+    if (previous?.dataset.kind === option.dataset.kind) groups.at(-1).push(option);
+    else groups.push([option]);
+  }
+  for (const options of groups) {
+    const kind = options[0].dataset.kind;
+    const labels = options.map(option => option.dataset.label);
+    const hint = el("p", { className: "pick-hint", textContent: ASK[kind] });
+    const buttons = labels.map(label => el("button", { className: "plate", type: "button", textContent: label }));
+    const chooser = el("div", { className: "chooser" }, [el("div", { className: "choices", role: "group", ariaLabel: ASK[kind] }, buttons), hint]);
+    options[0].before(chooser);
+    chooser.append(...options);
+    const pick = label => {
+      const known = labels.includes(label);
+      options.forEach(option => option.dataset.label === label ? option.removeAttribute("hidden") : option.setAttribute("hidden", "until-found"));
+      buttons.forEach(button => button.setAttribute("aria-pressed", String(button.textContent === label)));
+      hint.hidden = known;
+      if (known) remember.set(kind, label);
+    };
+    buttons.forEach(button => button.addEventListener("click", () => pick(button.textContent)));
+    options.forEach(option => option.addEventListener("beforematch", () => pick(option.dataset.label)));
+    pick(remember.get(kind));
+  }
+}
+
+function search() {
+  const input = $("#q");
+  const results = $("#results");
+  const content = $("#content");
+  const links = $$(".nav a");
+  if (!input || !results || !content) return;
+  let engine;
+  let found = [];
+  let shown = LIMIT;
+  let selected = 0;
+
+  const load = async () => {
+    if (!engine) {
+      engine = await import(url(`${ROOT}pagefind/pagefind.js`).href);
+      await engine.options({ baseUrl: path(ROOT) });
+    }
+    return engine;
+  };
+
+  const reset = () => {
+    results.replaceChildren();
+    results.hidden = true;
+    content.hidden = false;
+    document.body.classList.remove("searching");
+    links.forEach(link => link.classList.remove("match"));
+    found = [];
+  };
+
+  const render = query => {
+    const visible = found.slice(0, shown);
+    const urls = new Set(found.map(hit => path(hit.url)));
+    links.forEach(link => link.classList.toggle("match", urls.has(path(link.href))));
+    document.body.classList.add("searching");
+    const count = el("p", { className: "count", textContent: found.length ? `${found.length} ${found.length === 1 ? "answer" : "answers"} for “${query}”` : `Nothing found for “${query}”.` });
+    const rows = visible.map((hit, i) => el("a", { className: "result", href: hit.url, id: `hit-${i}`, role: "option" }, [
+      el("small", { textContent: hit.meta.section ?? "" }), el("b", { textContent: hit.meta.title }), el("span", { textContent: hit.meta.short ?? "" }),
+    ]));
+    rows.forEach((row, i) => row.setAttribute("aria-selected", String(i === selected)));
+    const more = found.length > shown ? [el("button", { className: "plate", type: "button", textContent: `Show ${found.length - shown} more`, onclick: () => { shown = found.length; render(query); } })] : [];
+    const none = found.length ? [] : [el("p", {}, [
+      "Try other words, ", el("a", { href: ROOT, textContent: "start from the home page" }), ", or ",
+      el("a", { href: `${ROOT}${REPORT}/`, textContent: "tell us what you were looking for" }), ".",
+    ])];
+    const keys = found.length ? [el("p", { className: "keys" }, [el("span", {}, [el("kbd", { textContent: "↓" }), "Next"]), el("span", {}, [el("kbd", { textContent: "Enter" }), "Open"]), el("span", {}, [el("kbd", { textContent: "Esc" }), "Clear"])])] : [];
+    results.replaceChildren(count, el("div", { role: "listbox", ariaLabel: "Answers" }, rows), ...more, ...none, ...keys);
+    results.hidden = false;
+    content.hidden = true;
+  };
+
+  const run = async () => {
+    const query = input.value.trim();
+    if (!query) return reset();
+    const pagefind = await load();
+    const answer = await pagefind.debouncedSearch(query, {}, WAIT);
+    if (answer === null || input.value.trim() !== query) return;
+    const data = await Promise.all(answer.results.map(result => result.data()));
+    if (input.value.trim() !== query) return;
+    found = data;
+    shown = LIMIT;
+    selected = 0;
+    render(query);
+  };
+
+  const move = step => {
+    const rows = $$(".result", results);
+    if (!rows.length) return;
+    selected = (selected + step + rows.length) % rows.length;
+    rows.forEach((row, i) => row.setAttribute("aria-selected", String(i === selected)));
+    rows[selected].scrollIntoView({ block: "nearest" });
+  };
+
+  const keys = {
+    ArrowDown: () => move(1),
+    ArrowUp: () => move(-1),
+    Enter: () => { const row = results.hidden ? null : $$(".result", results)[selected]; if (row) location.href = row.href; },
+    Escape: () => { input.value = ""; reset(); },
+  };
+
+  input.addEventListener("input", run);
+  input.addEventListener("keydown", event => { if (keys[event.key]) { event.preventDefault(); keys[event.key](); } });
+  document.addEventListener("keydown", event => {
+    const typing = event.target instanceof Element && event.target.closest("input, textarea, [contenteditable]");
+    if (event.key === "/" && !typing) { event.preventDefault(); input.focus(); }
+  });
+}
+
+function menu() {
+  const details = $(".menu");
+  const sync = () => { details.open = !narrow.matches; };
+  sync();
+  narrow.addEventListener("change", sync);
+}
+
+copyButtons();
+choosers();
+search();
+menu();
