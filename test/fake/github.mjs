@@ -98,7 +98,11 @@ export async function fakeGitHub({ owner = "liixini", name = "wiki", files = {},
       const number = FIRST_PULL + state.made.length;
       state.made.push(body);
       state.pulls.push({ number, state: "open", body: body.body, head: { ref: body.head, repo: { full_name: `${owner}/${name}` } } });
-      return { number, html_url: `https://github.com/${owner}/${name}/pull/${number}` };
+      return { number, node_id: `PR_${number}`, html_url: `https://github.com/${owner}/${name}/pull/${number}` };
+    }],
+    ["POST", "/graphql", body => {
+      state.autoMerged = [...(state.autoMerged ?? []), body.variables];
+      return { data: { enablePullRequestAutoMerge: { clientMutationId: null } } };
     }],
   ];
 
