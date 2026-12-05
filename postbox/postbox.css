@@ -1,0 +1,16 @@
+:root{
+  color-scheme:light dark;
+  --ground:#eceef1;--surface:#ffffff;--text:#111318;--muted:#565b66;--accent:#2b4cc7;--on-accent:#ffffff;--edge:#d9dce1;
+  --t-sm:15px;--t-md:17px;--t-xl:26px;--s2:8px;--s3:12px;--s4:16px;--s6:32px;--read-w:760px;--target:44px;--lh-body:1.5;
+}
+@media (prefers-color-scheme:dark){:root{--ground:#0b0c0e;--surface:#131417;--text:#ececee;--muted:#a2a4ab;--accent:#8fa6ff;--on-accent:#0b0f24;--edge:#2a2c31}}
+body{margin:0;background:var(--ground);color:var(--text);font:400 var(--t-md)/var(--lh-body) "Roboto Condensed",sans-serif}
+main{max-width:var(--read-w);margin:var(--s6) auto;padding:var(--s6);background:var(--surface);border:1px solid var(--edge)}
+h1{margin:0 0 var(--s4);font-size:var(--t-xl)}
+a{color:var(--accent)}
+.pictures{list-style:none;margin:var(--s4) 0;padding:0;display:flex;flex-direction:column;gap:var(--s4)}
+.pictures img{display:block;max-width:100%;height:auto;border:1px solid var(--edge)}
+.pictures p{margin:var(--s2) 0 0;font-size:var(--t-sm);color:var(--muted)}
+.actions{display:flex;gap:var(--s3)}
+.button{display:inline-flex;align-items:center;height:var(--target);padding:0 var(--s4);font:inherit;color:var(--on-accent);background:var(--accent);border:0;text-decoration:none;cursor:pointer}
+.quiet{color:var(--text);background:none;border:1px solid var(--edge)}

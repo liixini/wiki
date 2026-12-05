@@ -1,11 +1,10 @@
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync, cpSync, copyFileSync, existsSync } from "node:fs";
-import { createHash } from "node:crypto";
 import { join, basename } from "node:path";
 import MarkdownIt from "markdown-it";
 import container from "markdown-it-container";
 import {
-  RESERVED_PAGES, MEDIA, PICTURE_SAY, PICTURE_TYPES, escape, slugify, list, lines, fields, markdown, read, article, lineCount, findPictures, pictureProblems,
-  pictureKind, pictureSize, mediaName, mediaType, lostPictures, stripWebp, dataLeft, PICTURE_LIMITS,
+  RESERVED_PAGES, MEDIA, MEDIA_LINK, PICTURE_SAY, escape, slugify, list, lines, fields, markdown, readPage, article, lineCount,
+  pictureKind, pictureSize, mediaType, mediaLinks, shapeProblem, contactHtml, stripWebp, PICTURE_LIMITS,
 } from "./site/wikitext.js";
 
 const PAGES = "pages";
@@ -15,8 +14,8 @@ const HOME = "index";
 const TEMPLATE = "_template.md";
 const REPO = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/;
 const BASE = /^\/([\w.-]+\/)*$/;
+const POSTBOX = /^(?:https:\/\/[\w.-]+|http:\/\/(?:localhost|127\.0\.0\.1))(?::\d+)?$/;
 const MEDIA_FILE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
-const FROM_PAGE = `../${MEDIA}/`;
 const VENDOR = {
   "markdown-it.min.js": "node_modules/markdown-it/dist/markdown-it.min.js",
   "markdown-it-container.min.js": "node_modules/markdown-it-container/dist/markdown-it-container.min.js",
@@ -37,9 +36,10 @@ function readSite() {
   const base = value("base") || (name ? (name.endsWith(".github.io") ? "/" : `/${name}/`) : "/");
   if (repo && !REPO.test(repo)) fail(found.repo?.line ?? 1, "repo: must look like https://github.com/owner/name");
   if (!BASE.test(base)) fail(found.base?.line ?? 1, "base: must be a path like / or /wiki/");
+  if (value("postbox") && !POSTBOX.test(value("postbox"))) fail(found.postbox.line, "postbox: must look like https://postbox.example.com, with no path or / at the end");
   return {
     title: value("title"), tagline: value("tagline"), sections: list(value("sections")), doors: list(value("doors")),
-    report: slugify(value("report")), description: value("description") || value("tagline"), base, repo,
+    report: slugify(value("report")), description: value("description") || value("tagline"), base, repo, postbox: value("postbox"), contact: value("contact"),
   };
 }
 
@@ -49,13 +49,15 @@ const sizes = {};
 function keepMedia(name, bytes) {
   media.set(name, bytes);
   const size = pictureSize(bytes);
-  if (size) sizes[FROM_PAGE + name] = size;
+  if (size) sizes[MEDIA_LINK + name] = size;
 }
 
 function mediaBytes(path, type, fail) {
   const raw = readFileSync(path);
   const bytes = type === "webp" ? Buffer.from(stripWebp(raw)) : raw;
   if (bytes.length > PICTURE_LIMITS.bytes) fail(1, PICTURE_SAY.big({ bytes: bytes.length }));
+  const shape = shapeProblem(bytes);
+  if (shape) fail(1, PICTURE_SAY[shape.kind](shape));
   return bytes;
 }
 
@@ -73,38 +75,21 @@ function readMedia() {
   }
 }
 
-function pictures(source, fail) {
-  const found = findPictures(source);
-  const lineOf = at => lineCount(source.slice(0, at)) + 1;
-  for (const problem of pictureProblems(found)) fail(lineOf(problem.item.from), PICTURE_SAY[problem.kind](problem));
-  for (const lost of lostPictures(source, new Map())) fail(lost.line, PICTURE_SAY.lost(lost));
-  let text = source;
-  for (const item of found.toReversed()) {
-    if (item.malformed || !PICTURE_TYPES.includes(item.type)) continue;
-    const bytes = Buffer.from(item.data, "base64");
-    if (pictureKind(bytes) !== item.type) {
-      fail(lineOf(item.from), PICTURE_SAY.fake(item));
-      continue;
-    }
-    const name = mediaName(createHash("sha256").update(bytes).digest("hex"), item.type);
-    keepMedia(name, bytes);
-    text = text.slice(0, item.from) + FROM_PAGE + name + text.slice(item.to);
-  }
-  return text;
-}
-
-function readPages(site, md) {
-  return readdirSync(PAGES).filter(name => name.endsWith(".md") && !name.startsWith("_")).map(name => {
+async function readPages(site, md) {
+  const names = readdirSync(PAGES).filter(name => name.endsWith(".md") && !name.startsWith("_"));
+  const pages = [];
+  for (const name of names) {
     const file = join(PAGES, name);
     const id = basename(name, ".md");
     const fail = failIn(file);
     if (RESERVED_PAGES.includes(id) || slugify(id) !== id) fail(1, `rename the file: use lowercase words joined by dashes, and not ${RESERVED_PAGES.join(", ")}`);
     const source = readFileSync(file, "utf8");
-    const failed = errors.length;
-    const page = read(pictures(source, fail), site, md, fail, { sizes });
-    if (page && errors.length === failed && dataLeft(page.html)) fail(1, PICTURE_SAY.left());
-    return page && { ...page, id, source };
-  }).filter(Boolean);
+    const page = await readPage(source, site, md, fail, sizes);
+    if (!page) continue;
+    for (const { name: media, bytes } of page.files) keepMedia(media, bytes);
+    pages.push({ ...page, id, source });
+  }
+  return pages;
 }
 
 function ordered(site, pages) {
@@ -146,7 +131,12 @@ function write(path, html) {
 const site = readSite();
 const md = markdown(MarkdownIt, container);
 readMedia();
-const pages = ordered(site, readPages(site, md));
+const pages = ordered(site, await readPages(site, md));
+for (const page of pages) {
+  for (const name of mediaLinks(page.html).filter(each => !media.has(each))) {
+    failIn(join(PAGES, `${page.id}.md`))(lineCount(page.source.slice(0, page.source.indexOf(MEDIA_LINK + name))) + 1, PICTURE_SAY.missing({ name }));
+  }
+}
 if (site.report && !pages.some(page => page.id === site.report)) failIn("site.txt")(1, `report: names a page that does not exist: ${site.report}`);
 if (errors.length) {
   console.error(`The wiki could not be built:\n${errors.join("\n")}`);
@@ -165,7 +155,9 @@ for (const page of pages) writeFileSync(join(OUT, "source", `${page.id}.md`), pa
 if (media.size) mkdirSync(join(OUT, MEDIA), { recursive: true });
 for (const [name, bytes] of media) writeFileSync(join(OUT, MEDIA, name), bytes);
 
-const base = { site: escape(site.title), tagline: escape(site.tagline), report: escape(site.report), repo: escape(site.repo), base: "", scripts: "", page: "" };
+const base = {
+  site: escape(site.title), tagline: escape(site.tagline), report: escape(site.report), repo: escape(site.repo), base: "", scripts: "", page: "", footer: contactHtml(site.contact),
+};
 const home = `<div class="doors">${doors(site, pages, "./")}</div>`;
 const contribute = root => `<p class="contribute"><a href="${root}edit/?new">Write a new page</a></p>`;
 
@@ -180,7 +172,9 @@ writeFileSync(join(OUT, "404.html"), fill(template, {
   body: `<h1>That page is not here</h1><p class="lead">It may have moved. Search above, or pick the kind of help you need.</p>${home}`,
 }));
 
-const siteData = JSON.stringify({ sections: site.sections, doors: site.doors, pages: pages.map(({ id, title, section, order }) => ({ id, title, section, order })) }).replace(/</g, "\\u003c");
+const siteData = JSON.stringify({
+  sections: site.sections, doors: site.doors, pages: pages.map(({ id, title, section, order }) => ({ id, title, section, order })), ...(site.postbox && { postbox: site.postbox }),
+}).replace(/</g, "\\u003c");
 write("edit", fill(template, {
   ...base, root: "../", title: `Edit · ${escape(site.title)}`, description: escape(site.description), nav: nav(site, pages, "", "../"), kind: "editor-page",
   scripts: `<script src="../vendor/markdown-it.min.js" defer></script><script src="../vendor/markdown-it-container.min.js" defer></script><script type="module" src="../editor.js"></script>`,

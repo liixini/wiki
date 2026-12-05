@@ -1,0 +1,47 @@
+name: wiki-postbox
+
+services:
+  postbox:
+    build:
+      context: ..
+      dockerfile: postbox/Dockerfile
+    image: wiki-postbox:local
+    container_name: wiki-postbox
+    restart: unless-stopped
+    read_only: true
+    user: node
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 1.0
+    environment:
+      POSTBOX_REPO: liixini/wiki
+      POSTBOX_APP_ID: ${POSTBOX_APP_ID:?run postbox/setup.sh first}
+      POSTBOX_CLIENT_ID: ${POSTBOX_CLIENT_ID:?run postbox/setup.sh first}
+      POSTBOX_KEY_FILE: /run/postbox/app-key.pem
+      POSTBOX_CLIENT_SECRET_FILE: /run/postbox/client-secret
+      POSTBOX_SECRET_FILE: /run/postbox/challenge-secret
+      POSTBOX_ORIGINS: https://wiki.liixini.com
+      POSTBOX_PUBLIC_URL: https://postbox.wiki.liixini.com
+      POSTBOX_HOLD_DIR: /var/lib/postbox/holds
+      POSTBOX_PORT: "8080"
+      POSTBOX_OWNER: ${POSTBOX_OWNER:?run postbox/setup.sh first}
+      POSTBOX_OWNER_ID: ${POSTBOX_OWNER_ID:?run postbox/setup.sh first}
+      POSTBOX_REVIEWER: ${POSTBOX_REVIEWER:-the wiki team}
+      POSTBOX_TRUSTED_PROXY: ${POSTBOX_TRUSTED_PROXY:?run postbox/setup.sh first}
+      POSTBOX_PAUSED: ${POSTBOX_PAUSED:-0}
+    volumes:
+      - /srv/wiki-postbox/secrets:/run/postbox:ro
+      - /srv/wiki-postbox/holds:/var/lib/postbox/holds
+    networks: [postbox]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  postbox:
+    external: true
+    name: wiki-postbox
