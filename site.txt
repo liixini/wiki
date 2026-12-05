@@ -4,3 +4,4 @@ sections: Getting started; Using wallpapers; Changing the look; Help
 doors: How do I…; What can it do?; Something's wrong
 report: report
 edit:
+base: /
