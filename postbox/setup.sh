@@ -68,8 +68,35 @@ convert() {
   printf 'Next: install the App on liixini/wiki only, then attach Caddy to the network once:\n  docker network connect %s CADDY_CONTAINER\n' "$NETWORK"
 }
 
+signin() {
+  local id=${1:-} value
+  [ -n "$id" ] || fail "run '$0 signin CLIENT_ID' with the sign-in OAuth App's client id, then paste its client secret"
+  [[ $id =~ ^[A-Za-z0-9.]+$ ]] || fail "$id does not look like a client id."
+  [ -e "$SECRETS/client-secret" ] || [ -e "$SECRETS/postbox-client-secret" ] || fail "$SECRETS/client-secret is missing. Set up the postbox App first."
+  grep -q '^POSTBOX_CLIENT_ID=' "$ENV_FILE" 2>/dev/null || fail "$ENV_FILE has no POSTBOX_CLIENT_ID line. Set up the postbox App first."
+  [ ! -t 0 ] || printf 'Paste the client secret, then press Enter: ' >&2
+  IFS= read -rs value || true
+  [ ! -t 0 ] || printf '\n' >&2
+  value=${value//[[:space:]]/}
+  [ -n "$value" ] || fail "No client secret was given. Nothing was written."
+  chmod 0700 "$SECRETS"
+  trap 'chmod 0500 "$SECRETS"' EXIT
+  printf '%s\n' "$value" | secret client-secret.new
+  [ -e "$SECRETS/postbox-client-secret" ] || cp -p "$SECRETS/client-secret" "$SECRETS/postbox-client-secret"
+  mv -f "$SECRETS/client-secret.new" "$SECRETS/client-secret"
+  chmod 0500 "$SECRETS"
+  trap - EXIT
+  sed -i "s/^POSTBOX_CLIENT_ID=.*/POSTBOX_CLIENT_ID=$id/" "$ENV_FILE"
+  printf 'Sign-in now goes through the OAuth App with client id %s.\n' "$id"
+  if [ "$DOCKER" = 1 ]; then
+    docker compose --env-file "$ENV_FILE" -f "$HERE/compose.yaml" up -d --build
+  fi
+  printf 'Next: sign in from a second account, then in the postbox App settings remove its callback URL, revoke its client secret and make it private.\n'
+}
+
 case "${1:-}" in
   "") fail "run '$0 form' first, then '$0 CODE' with the code GitHub gives you" ;;
   form) form ;;
+  signin) signin "${2:-}" ;;
   *) convert "$1" ;;
 esac

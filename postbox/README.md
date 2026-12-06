@@ -2,6 +2,11 @@
 
 A small server that turns a page sent from the wiki's editor into a pull request on `liixini/wiki`. It acts as a GitHub App, so nothing is pushed with a personal token.
 
+It uses two apps on GitHub:
+
+- **Skwd wiki postbox** (`app-manifest.json`) is a GitHub App that makes the pull requests. It has contents and pull requests write, is installed on `liixini/wiki` only, and nobody signs in with it.
+- **Skwd wiki sign-in** is an OAuth App that only tells the postbox who a sender is. The postbox asks it for no scopes, so GitHub's sign-in page asks the sender for nothing beyond read access to public data. That is the least GitHub lets a sign-in ask for.
+
 - **Anonymous senders** need no account. A proof-of-work check stops bots, and an optional name goes into the commit and the pull request as thanks. They can send text and links to known sites only.
 - **Signed-in senders** press **Sign in with GitHub** in the editor. Their commits carry their GitHub name, and they can send pictures and links to any `https://` site.
 - **Pictures are never committed straight away.** The postbox keeps them on the server until the wiki's owner approves them on a review page.
@@ -18,7 +23,7 @@ When `site.txt` has no `postbox:` line, when the postbox does not answer, or whe
    - more sends than the limits allow (see Limits): per address (IPv6 counted per /64), per GitHub account, and for everyone together per day, in sends and in bytes;
    - a proof that is wrong, expired, forged or used before;
    - a name over 60 characters, on more than one line, with an `@`, a `<`, a `>` or a character that cannot be shown. A signed-in sender's name field is ignored;
-   - from an anonymous sender, any picture ("Pictures need a GitHub sign-in") and any new link to a site outside the list of known sites ("Links to other sites need a GitHub sign-in"). The editor then offers the sign-in button. Links already on the page in `main` stay allowed;
+   - from an anonymous sender, any picture ("Pictures need a GitHub sign-in, so the team knows who sent them") and any new link to a site outside the list of known sites ("Links to other sites need a GitHub sign-in"). The editor then offers the sign-in button. Links already on the page in `main` stay allowed;
    - from a signed-in sender, a new link to an unknown site that does not start with `https://`;
    - a file name that is not lowercase words joined by dashes, or one the wiki uses itself. A new page's file name must also be at most 80 characters of a to z, 0 to 9 and dashes, so no lookalike letters;
    - a title over 120 characters;
@@ -37,7 +42,9 @@ The postbox logs counts and status codes only, never page text, names, logins or
 
 ## Sign-in
 
-The App's own user authorization is used for identity only; the postbox asks for no user permissions.
+Sign-in goes through the sign-in OAuth App, and the authorize link carries no `scope`. A token without scopes can read only what is public anyway, and the postbox drops it after one call to `GET /user`. `POSTBOX_CLIENT_ID` and the client secret file belong to this App, not to the postbox App.
+
+The editor says sign-in is optional: without it, a sender can still send text and links to known sites. It asks for a sign-in only for pictures and links to other sites, so the team knows who sent them.
 
 1. The editor opens a popup on `/auth/start?origin=<wiki address>`. The postbox makes a random `state`, keeps it in memory for 10 minutes and for one use, and sets a matching random value in an `HttpOnly`, `SameSite=Lax` cookie on `/auth/callback`. It then sends the popup to GitHub's authorize page.
 2. GitHub sends the popup back to `/auth/callback`. The postbox checks that the state is known, unused, not expired and matches the cookie. A forged callback carries no cookie, so it fails. It trades the code for a token, reads `login`, `id` and `created_at` from `GET /user`, and drops the token. The token is never stored or logged.
@@ -83,8 +90,9 @@ Only these come from the environment. `setup.sh` writes the ones that vary into 
 | `POSTBOX_OWNER_ID` | that account's numeric id. `setup.sh` takes it from the App; by hand: `gh api users/liixini --jq .id` |
 | `POSTBOX_PAUSED` | `1` closes the postbox: every send answers "The postbox is closed for now" and the editor offers the copy-and-paste flow |
 | `POSTBOX_REVIEWER` | the name senders are told reviews their change, default "the wiki team" |
-| `POSTBOX_REPO`, `POSTBOX_APP_ID`, `POSTBOX_CLIENT_ID` | the wiki repository and the App |
-| `POSTBOX_KEY_FILE`, `POSTBOX_CLIENT_SECRET_FILE`, `POSTBOX_SECRET_FILE` | the App's private key, its client secret, and 32 or more random characters that sign challenges, passes, review keys and sender markers, each with its own label |
+| `POSTBOX_REPO`, `POSTBOX_APP_ID` | the wiki repository and the postbox App |
+| `POSTBOX_CLIENT_ID` | the sign-in App's client id |
+| `POSTBOX_KEY_FILE`, `POSTBOX_CLIENT_SECRET_FILE`, `POSTBOX_SECRET_FILE` | the postbox App's private key, the sign-in App's client secret, and 32 or more random characters that sign challenges, passes, review keys and sender markers, each with its own label |
 | `POSTBOX_PUBLIC_URL`, `POSTBOX_HOLD_DIR`, `POSTBOX_PORT`, `POSTBOX_TRUSTED_PROXY` | the postbox's own address, the held-picture folder, the port, and the proxy subnet whose `X-Forwarded-For` is believed |
 | `POSTBOX_API`, `POSTBOX_OAUTH` | GitHub's API and sign-in addresses; only the tests change them |
 
@@ -119,7 +127,7 @@ GitHub, DNS and the Caddy route are done by hand. `setup.sh` does the rest on th
 
 ### 1. Create the GitHub App
 
-`app-manifest.json` holds the App: contents write, pull requests write, metadata read, no events, no webhook, a sign-in callback at `https://postbox.wiki.liixini.com/auth/callback`, no sign-in during install and no user permissions. It is public so that anyone can sign in with it; see "Public App" below. In a checkout of this repository:
+`app-manifest.json` holds the App: contents write, pull requests write, metadata read, no events, no webhook, no sign-in and private. In a checkout of this repository:
 
 ```sh
 postbox/setup.sh form
@@ -133,7 +141,33 @@ sudo postbox/setup.sh CODE
 
 It swaps the code for the App's key and client secret, generates the challenge secret, creates `/srv/wiki-postbox/secrets` (mode 0500, files 0400) and `/srv/wiki-postbox/holds` (0700), both owned by user 1000 (`node` in the container), creates the docker network `wiki-postbox`, writes `/srv/wiki-postbox/postbox.env` (App id, client id, owner login and numeric id from the App, the network's subnet as the trusted proxy) and starts the container. It refuses to run twice over an existing key.
 
-**Public App.** A public App can be installed by anyone on their own repositories. That gives nobody access to the wiki: the postbox only ever looks up the App's installation on `liixini/wiki`. If you would rather keep it private, set `"public": false` before step 1, then check that a second GitHub account can sign in. If GitHub refuses that account, make the App public in its settings.
+### 1b. Create the sign-in OAuth App
+
+On GitHub, signed in as `liixini`: **Settings › Developer settings › OAuth Apps › New OAuth App**.
+
+| Field | Value |
+|---|---|
+| Application name | Skwd wiki sign-in |
+| Homepage URL | `https://wiki.liixini.com/` |
+| Application description | Tells the Skwd-wall wiki who you are when you send a change from its editor. |
+| Authorization callback URL | `https://postbox.wiki.liixini.com/auth/callback` |
+| Enable Device Flow | off |
+
+Press **Register application**, then **Generate a new client secret**. On the services VM:
+
+```sh
+sudo postbox/setup.sh signin CLIENT_ID
+```
+
+It checks `secrets/client-secret` and the `POSTBOX_CLIENT_ID` line first, then asks for the client secret without showing it. It copies the postbox App's client secret to `secrets/postbox-client-secret`, writes the sign-in App's secret to `secrets/client-secret`, sets `POSTBOX_CLIENT_ID` in `postbox.env` and restarts the container. If you mistyped the id or the secret, run it again: it keeps the first copy of the postbox App's secret.
+
+A postbox set up before the sign-in App existed signed people in with the postbox App itself, so GitHub's sign-in page said it could act on their behalf. After this step:
+
+1. Sign in from a second account that has never used the sign-in App and check what GitHub's page asks for. GitHub shows that page only on an account's first sign-in. Then open a review link and sign in as `liixini`. If either goes wrong, go back now, as root: `chmod 0700 secrets`, move `secrets/postbox-client-secret` over `secrets/client-secret`, `chmod 0500 secrets`, put the postbox App's client id back in `postbox.env` and restart the container.
+2. Once sign-in works, delete `secrets/postbox-client-secret`.
+3. In the postbox App's settings, remove the callback URL, revoke its client secret and make the App private. Going back after this needs a new client secret from those settings.
+
+People who signed in with the postbox App before keep that grant on GitHub until they revoke it under **Settings › Applications**. The postbox never kept their tokens, so the grant does nothing.
 
 ### 2. Install it on the wiki only
 
@@ -186,7 +220,7 @@ postbox: https://postbox.wiki.liixini.com
 
 If you want a contact line in the footer of every page, editor included, add `contact: wiki@example.com` (an email address, an `https://` address or plain text) too.
 
-The editor then shows **Send**, **Sign in with GitHub** and the name field, and sends through the postbox. Send a test edit and close its pull request. Then sign in from a second account, send a picture, approve it from the review link and check the pull request turns green.
+The editor then shows **Send**, **Sign in with GitHub** and the name field, and sends through the postbox. Send a test edit and close its pull request. Then sign in from a second account, check that GitHub's page asks only for public data, send a picture, approve it from the review link and check the pull request turns green.
 
 The container runs with a read-only root, no capabilities, no new privileges, 64 processes, 256 MB of memory and one CPU, and no published port. `compose.yaml` builds from `node:24-alpine` by tag; pin it by digest (`docker pull node:24-alpine`, then `docker image inspect node:24-alpine --format '{{index .RepoDigests 0}}'`) if you want rebuilds to be repeatable.
 

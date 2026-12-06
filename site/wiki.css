@@ -199,6 +199,7 @@ td{padding:var(--s3);border-bottom:1px solid var(--rule);color:var(--say)}
 .stale{background:var(--tint);border:1px solid var(--accent)}
 .outbox .plate,.outbox .send{align-self:flex-start}
 .account{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);font-size:var(--t-sm);color:var(--say)}
+.account .hint{flex-basis:100%}
 .contact{max-width:var(--read-w);margin-top:var(--s6);padding-top:var(--s4);border-top:1px solid var(--rule);font-size:var(--t-xs);color:var(--muted)}
 .outbox .plate{text-decoration:none}
 .changes{margin:0;overflow-wrap:anywhere;font:400 var(--t-xs)/var(--lh-ui) ui-monospace,monospace}
