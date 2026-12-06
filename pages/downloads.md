@@ -12,3 +12,17 @@ Select the download button in the top bar to access the download menu. Here you 
 
 ![Screenshot](../media/c045bd7ff08553e1.webp)
 
+There are a variety of sources to get wallpapers directly from the interface.
+You might have to enable some of them in **Settings > Sources**
+
+
+| Source | Wallpaper type | Needs account/API key |
+| --- | --- | --- |
+| Wallhaven | Images | No (but recommend)
+| Steam Workshop | Wallpaper Engine | Yes |
+| Unsplash | Images | Yes |
+| Bing | Images | No |
+| Pexels | Images, Videos | Yes |
+| Youtube | Videos | No | 
+
+
