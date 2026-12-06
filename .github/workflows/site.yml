@@ -54,6 +54,7 @@ jobs:
           test -s public/404.html
           test -s public/wiki.css
           test -s public/pagefind/pagefind.js
+          test -s public/vendor/typos-words.csv
           files=0 site_bytes=0
           while IFS= read -r -d '' path; do
             relative=${path#public/}

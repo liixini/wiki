@@ -70,6 +70,9 @@ const KEY_MODS = { super: "Super", ctrl: "Ctrl", control: "Ctrl", shift: "Shift"
 const KEY_NAMES = ["enter", "return", "space", "tab", "esc", "escape", "delete", "backspace", "home", "end", "up", "down", "left", "right", "slash", "comma", "period", "print", "f\\d{1,2}", "[a-z0-9]"];
 const KEYS = new RegExp(`(?<![\\w*\`+])((?:(?:${Object.keys(KEY_MODS).join("|")})\\s*\\+\\s*)+)(${KEY_NAMES.join("|")})(?![\\w*\`])`, "gi");
 const KEY_GLUE = " + ";
+const SPELL_WORD = /(?<![\p{L}\p{N}_/\\.@#$%&=+~-])(?<!\p{L}['’])\p{L}+(?![\p{L}\p{N}_/\\@#=+~]|[.-][\p{L}\p{N}])/gu;
+const SPELL_CASE = /^(?:\p{Lu}?\p{Ll}+|\p{Lu}{2,})$/u;
+const SPELL_ROW = ",";
 const LINK = /(?<!!)\[([^\]\n]*)\]\(([^)\s]+)\)/g;
 const DESTINATION = /\]\([^)]*\)/g;
 const BARE_URL = /https?:\/\/\S+/g;
@@ -582,6 +585,32 @@ export function tidy(text, pasted = "") {
     }
   });
   return found.sort((a, b) => a.from - b.from);
+}
+
+export const spellingList = csv => new Map(csv.split("\n").filter(Boolean).map(row => {
+  const cut = row.indexOf(SPELL_ROW);
+  return [row.slice(0, cut), row.slice(cut + 1)];
+}));
+
+const inCase = (word, fix) => {
+  if (word.length > 1 && word === word.toUpperCase()) return fix.toUpperCase();
+  return word[0] === word[0].toUpperCase() ? fix[0].toUpperCase() + fix.slice(1) : fix;
+};
+
+export function misspelled(text, words, ignored = new Set()) {
+  const found = [];
+  if (!words?.size) return found;
+  eachLine(text, (row, line, offset, plain, prose) => {
+    for (const match of row.matchAll(SPELL_WORD)) {
+      const [word] = match;
+      const end = match.index + word.length;
+      const key = word.toLowerCase();
+      const fixes = SPELL_CASE.test(word) && !ignored.has(key) && words.get(key);
+      if (!fixes || !prose(match.index, end)) continue;
+      found.push({ kind: "spelling", line: line + 1, from: offset + match.index, to: offset + end, before: word, choices: fixes.split(SPELL_ROW).map(fix => inCase(word, fix)) });
+    }
+  });
+  return found;
 }
 
 function distance(a, b) {

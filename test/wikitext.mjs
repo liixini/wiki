@@ -4,7 +4,7 @@ import MarkdownIt from "markdown-it";
 import container from "markdown-it-container";
 import {
   header, setField, values, gap, orderAfter, tooLong, nameProblem, blocks, blockAt, separate, sibling, nest,
-  tidy, isCommand, lf, broken, brokenLinks, closest, changes, difference, inFence, markdown, read,
+  tidy, misspelled, spellingList, isCommand, lf, broken, brokenLinks, closest, changes, difference, inFence, markdown, read,
   canSeparate, canSplit, splitTabs, tabKey, oldTabKey, tabStep, modified, tabProblems, blockProblems,
 } from "../site/wikitext.js";
 
@@ -354,4 +354,26 @@ test("block problems name the real line", () => {
   assert.deepEqual(blockProblems("::::desktop A\n:::linux B\n- x\n:::\n:::\n").map(each => each.line), [0, 4]);
   assert.deepEqual(blockProblems("- x\n:::\n").map(each => each.line), [1]);
   assert.deepEqual(blockProblems("::::desktop A\n```\n:::\n```\n::::\n"), []);
+});
+
+const WORDS = spellingList("recieve,receive\nteh,the\nfo,of,for\n");
+
+test("spelling hints keep the word's case and every choice", () => {
+  const found = misspelled("I recieve Teh SEPERATE fo TEH.", spellingList("recieve,receive\nteh,the\nseperate,separate\nfo,of,for\n"));
+  assert.deepEqual(found.map(({ before, choices }) => [before, choices]), [
+    ["recieve", ["receive"]], ["Teh", ["The"]], ["SEPERATE", ["SEPARATE"]], ["fo", ["of", "for"]], ["TEH", ["THE"]],
+  ]);
+  assert.deepEqual(found[0], { kind: "spelling", line: 1, from: 2, to: 9, before: "recieve", choices: ["receive"] });
+});
+
+test("spelling hints read link text but skip code, addresses and names", () => {
+  const found = misspelled("`recieve` [recieve](../recieve/) https://a.b/recieve\npre-recieve file.recieve ~/recieve reCieve don't\n```\nteh\n```\nteh.", WORDS);
+  assert.deepEqual(found.map(({ line, before }) => [line, before]), [[1, "recieve"], [6, "teh"]]);
+});
+
+test("spelling hints wait for the list", () => assert.deepEqual(misspelled("teh", null), []));
+
+test("spelling hints read quoted words and leave ignored ones alone", () => {
+  assert.deepEqual(misspelled("Say 'teh' or ‘recieve’ but don't.", WORDS).map(({ before }) => before), ["teh", "recieve"]);
+  assert.deepEqual(misspelled("Teh recieve", WORDS, new Set(["teh"])).map(({ before }) => before), ["recieve"]);
 });

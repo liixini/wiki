@@ -5,7 +5,7 @@ import { cpSync, mkdtempSync, symlinkSync, writeFileSync, readFileSync, appendFi
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
-const COPY = ["build.mjs", "package.json", "pages", "site", "site.txt"];
+const COPY = ["build.mjs", "package.json", "pages", "site", "site.txt", "typos"];
 const PAGE = "---\ntitle: Held\nsection: Help\nshort: Waiting.\n---\n\n![Shot](../media/0123456789abcdef.webp)\n";
 
 function copy() {

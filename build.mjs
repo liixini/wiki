@@ -19,6 +19,7 @@ const MEDIA_FILE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
 const VENDOR = {
   "markdown-it.min.js": "node_modules/markdown-it/dist/markdown-it.min.js",
   "markdown-it-container.min.js": "node_modules/markdown-it-container/dist/markdown-it-container.min.js",
+  "typos-words.csv": "typos/words.csv",
 };
 
 const errors = [];
