@@ -110,7 +110,7 @@ test("bad pass is anonymous", async t => {
   const box = await startBox(t);
   const result = await send(box.url, { kind: "new", page: "brand-new", text: PICTURE_PAGE }, { pass: "nonsense.pass" });
   assert.equal(result.status, 403);
-  assert.deepEqual(result.body, { message: "Pictures need a GitHub sign-in.", signIn: true });
+  assert.deepEqual(result.body, { message: "Pictures need a GitHub sign-in, so the team knows who sent them. Sign in below, or take the pictures out to send without an account.", signIn: true });
   box.clock.now += box.config.passLife + 1;
   const expired = await send(box.url, edit(), { pass: box.passFor(USER) });
   assert.equal(expired.status, 200);
