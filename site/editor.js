@@ -1,6 +1,6 @@
 import {
   markdown, read, article, slugify, same, lf, broken, header, values, setField, gap, lineCount, lineStart, orderAfter, tooLong, nameProblem,
-  findPages, blockAt, separate, sibling, nest, canSeparate, canSplit, splitTabs, tabStep, modified, tidy, isCommand, inFence, brokenLinks, changes, difference, stash, unstash, shelve, pictureLine,
+  findPages, blockAt, separate, sibling, nest, canSeparate, canSplit, splitTabs, tabStep, modified, tidy, misspelled, spellingList, isCommand, inFence, brokenLinks, changes, difference, stash, unstash, shelve, pictureLine,
   lostPictures, findPictures, pictureProblems, pictureKind, gifFrames, webpAnimated, stripWebp, youtube, badVideos, plainVideos, pngAnimated, ownLine, withoutData,
   sendRequest, sendOutcome, creditProblem, proofShare, mediaFiles, base64Bytes, passMessage, signInUrl,
   PICTURE_LIMITS, PICTURE_SAY, CREDIT_SAY, POSTBOX_PATHS, SEND_KINDS, JSON_TYPE, PASS_KEY, TAB,
@@ -8,6 +8,7 @@ import {
 import { el, enhance, related, drafts, liveSource } from "./wiki.js";
 
 const NEW = "_template";
+const SPELLING = "../vendor/typos-words.csv";
 const NEW_KEY = "new:";
 const UNNAMED = "untitled";
 const LIVE_REFRESH = 180000;
@@ -87,8 +88,11 @@ const SAY = {
   newDraft: title => `New page: ${title}`,
   untitled: "Untitled",
   tidy: "Tidy",
+  ignore: "Ignore",
+  ignoreTitle: word => `Stop suggesting changes to ${word} while this editor is open`,
   fixIt: "Fix it",
-  suggest: { menu: "Show this menu path in bold:", keys: "Show these keys in bold:", command: "Show this as a command with a Copy button:" },
+  suggest: { menu: "Show this menu path in bold:", keys: "Show these keys in bold:", command: "Show this as a command with a Copy button:", spelling: "Check the spelling:" },
+  spellingIn: { title: "Check the spelling in the title:", short: "Check the spelling in the In short line:", ask: "Check the spelling in the home page question:", words: "Check the spelling in the search words:" },
   add: { desktop: "Add a desktop", linux: "Add a Linux version", tab: "Add a tab" },
   prompt: { desktop: "Desktop name", linux: "Linux version", tab: "Tab name" },
   step: name => `- Steps for ${name}.`,
@@ -188,12 +192,15 @@ const asked = params.get("page") ?? "";
 const page = ids.includes(asked) ? asked : "";
 const wanted = params.get("new") ?? "";
 const field = key => one(`[data-key="${key}"]`);
+const TEXT_FIELDS = ["title", "short", "ask", "words"];
 let original = "";
 let basis = "";
 let live = null;
 let slotKey = null;
 let head = "";
 let ready = false;
+let words = null;
+const ignoredWords = new Set();
 let named = false;
 let pasted = "";
 let fresh = null;
@@ -266,7 +273,7 @@ function options(select, entries, value) {
 
 function fillFields() {
   const found = values(head);
-  for (const key of ["title", "short", "ask", "words"]) field(key).value = found[key] ?? "";
+  for (const key of TEXT_FIELDS) field(key).value = found[key] ?? "";
   options(field("section"), site.sections.map(section => [section, section]), canon(site.sections, found.section) ?? found.section ?? "");
   const door = canon(site.doors, found.door) ?? found.door ?? "";
   options(field("door"), [["", SAY.noDoor], ...site.doors.map(each => [each, each])], door);
@@ -356,11 +363,12 @@ function forgetBlobs() {
   blobs.clear();
 }
 
-function replace(from, to, insert) {
-  source.focus();
-  source.setSelectionRange(from, to);
+function replace(from, to, insert, target = source) {
+  target.focus();
+  target.setSelectionRange(from, to);
   const done = document.execCommand?.(insert ? "insertText" : "delete", false, insert);
-  if (!done) source.setRangeText(insert, from, to, "end");
+  if (!done) target.setRangeText(insert, from, to, "end");
+  return done;
 }
 
 function apply({ text: next, select }) {
@@ -382,19 +390,33 @@ function showProblems(list) {
 
 function showSuggestions(list) {
   one(".suggestion-list").replaceChildren(...list.map(item => el("li", {}, [
-    `${SAY.suggest[item.kind]} `, el("code", { textContent: item.before }), " ",
-    el("button", { className: "chip", type: "button", textContent: SAY.tidy, title: item.after, onclick: () => tidyUp(item) }),
+    `${item.field ? SAY.spellingIn[item.field] : SAY.suggest[item.kind]} `, el("code", { textContent: item.before }),
+    ...(item.choices ?? [item.after]).flatMap(choice => [" ", el("button", {
+      className: "chip", type: "button", textContent: item.choices ? choice : SAY.tidy, title: item.choices ? SAY.fixTo(choice) : choice, onclick: () => tidyUp({ ...item, after: choice }),
+    })]),
+    ...(item.choices ? [" ", el("button", { className: "chip", type: "button", textContent: SAY.ignore, title: SAY.ignoreTitle(item.before), onclick: () => ignoreWord(item.before) })] : []),
   ])));
   $("suggestions").hidden = !list.length;
 }
 
-function tidyUp({ from, to, before, after: insert, kind }) {
-  if (source.value.slice(from, to) !== before) {
+function ignoreWord(word) {
+  ignoredWords.add(word.toLowerCase());
+  render();
+}
+
+function fieldMisspellings() {
+  return TEXT_FIELDS.filter(key => !field(key).closest("[hidden]"))
+    .flatMap(key => misspelled(field(key).value, words, ignoredWords).map(item => ({ ...item, field: key })));
+}
+
+function tidyUp({ from, to, before, after: insert, kind, field: key }) {
+  const target = key ? field(key) : source;
+  if (target.value.slice(from, to) !== before) {
     say(SAY.changed);
     return render();
   }
   if (kind === "command") pasted = "";
-  replace(from, to, insert);
+  if (!replace(from, to, insert, target) && key) target.dispatchEvent(new Event("input"));
   render();
 }
 
@@ -465,7 +487,7 @@ function render() {
   ];
   dropUnusedBlobs(body);
   showProblems([...blocking, ...broken, ...videos]);
-  showSuggestions(tidy(source.value, pasted));
+  showSuggestions([...fieldMisspellings(), ...[...tidy(source.value, pasted), ...misspelled(source.value, words, ignoredWords)].sort((a, b) => a.from - b.from)]);
   if (result) {
     preview.innerHTML = article(result);
     enhance(preview);
@@ -986,7 +1008,19 @@ function load(whole) {
   fillFields();
 }
 
+async function loadSpelling() {
+  try {
+    const response = await fetch(SPELLING);
+    if (!response.ok) return;
+    words = spellingList(await response.text());
+  } catch {
+    return;
+  }
+  render();
+}
+
 async function start() {
+  loadSpelling();
   $("editor-title").textContent = page ? SAY.editTitle : SAY.newTitle;
   $("name-field").hidden = Boolean(page);
   showAccount();

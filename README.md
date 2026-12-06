@@ -7,7 +7,7 @@ The manual for Skwd-wall version 2. Every page is one Markdown file in `pages/`.
 Nothing needs installing, and you need no account until you send your change.
 
 - To change a page, press **Edit this page** at the bottom of it. To add one, press **Write a new page** on the home page.
-- The wiki's editor opens: fields for the title and the other header lines, the page's text below them, and on the right the page exactly as it will look, updating as you type. The other tabs show where the page sits in the sidebar and how it shows in search. Mistakes and tidying suggestions are listed beside the preview in plain words.
+- The wiki's editor opens: fields for the title and the other header lines, the page's text below them, and on the right the page exactly as it will look, updating as you type. The other tabs show where the page sits in the sidebar and how it shows in search. Mistakes and tidying suggestions are listed beside the preview in plain words. Common misspellings in the page and its header fields show there too, with the right word on a button; they never stop you sending.
 - When it looks right, press **Send**. You can type a name for the thanks, or leave it empty. After a quick check that you are not a spam robot, the wiki's postbox turns your page into a pull request and the editor links it. You need no GitHub account for text and links to known sites. Signing in is optional. For pictures and links to other sites, press **Sign in with GitHub** first; your change then carries your GitHub name. The sign-in asks GitHub only for public data: the wiki only sees your public GitHub profile and cannot change anything in your account. See `postbox/README.md`.
 - If the wiki has no postbox, or it does not answer, the button says **Send to GitHub** (or the editor offers **Send it through GitHub instead**). Your page is copied and GitHub opens on the right file. The editor lists every step to do there: sign in or create a free account, fork the wiki if GitHub asks, paste your page (for an edit, select everything first), press **Commit changes…** and **Propose changes**, and finish with **Create pull request**. Nothing reaches the team until that last press. **Copy my page again** copies it once more if GitHub lost it.
 
@@ -42,6 +42,8 @@ npm start
 ```
 
 and open <http://localhost:1414>.
+
+The misspellings come from [typos](https://github.com/crate-ci/typos) (MIT licence, `typos/LICENSE-MIT`): `typos/words.csv` is its `crates/typos-dict/assets/words.csv` from v1.52.2, unchanged. To update it, replace that file with the same file from a newer release.
 
 `npm test` checks the editor's text handling, including that every page in `pages/` survives the editor unchanged.
 
