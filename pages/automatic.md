@@ -10,3 +10,6 @@ order: 3
 
 - Open **Settings › Home** and turn on **Random rotation**.
 - Schedules and playlists are in **Settings › Automation**.
+
+![Screenshot](../media/ea1026dcb7a641e3.webp)
+
