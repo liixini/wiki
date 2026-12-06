@@ -8,7 +8,7 @@ export const RESERVED_IDS = [
   "send-help", "manual-copy", "copy-again", "stale", "stale-list", "stale-merge", "stale-send", "suggestions", "tab-page", "tab-side", "tab-search",
   "panel-page", "panel-side", "panel-search", "side-look", "after", "search-look", "ask-bar", "ask-label", "ask-input", "ask-cancel",
   "picture-file", "split-tabs", "credit-field", "credit-name", "credit-check", "outbox", "outbox-pr", "via-github",
-  "account", "sign-in", "signed-in", "signed-login", "sign-out", "outbox-sign-in",
+  "account", "sign-in", "sign-in-why", "signed-in", "signed-login", "sign-out", "outbox-sign-in",
 ];
 export const RESERVED_PAGES = ["pagefind", "fonts", "vendor", "source", "edit", "media", "404"];
 export const MEDIA = "media";
