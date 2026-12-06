@@ -235,6 +235,7 @@ function keepPass(found) {
 function showAccount() {
   $("account").hidden = !postbox;
   $("sign-in").hidden = Boolean(signedIn);
+  $("sign-in-why").hidden = Boolean(signedIn);
   $("signed-in").hidden = !signedIn;
   $("sign-out").hidden = !signedIn;
   $("signed-login").textContent = signedIn?.login ?? "";

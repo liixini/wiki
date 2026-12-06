@@ -8,7 +8,7 @@ test("anonymous pictures refused", async t => {
   const box = await startBox(t);
   const result = await send(box.url, { kind: "new", page: "brand-new", text: PICTURE_PAGE });
   assert.equal(result.status, 403);
-  assert.deepEqual(result.body, { message: "Pictures need a GitHub sign-in.", signIn: true });
+  assert.deepEqual(result.body, { message: "Pictures need a GitHub sign-in, so the team knows who sent them. Sign in below, or take the pictures out to send without an account.", signIn: true });
   assert.equal(box.fake.state.calls.length, 0);
 });
 
@@ -30,7 +30,7 @@ test("anonymous outside links", async t => {
   for (const link of links) {
     const result = await send(box.url, withLink(link));
     assert.equal(result.status, 400, link);
-    assert.deepEqual(result.body, { message: "Links to other sites need a GitHub sign-in.", signIn: true }, link);
+    assert.deepEqual(result.body, { message: "Links to other sites need a GitHub sign-in, so the team knows who sent them. Without one you can link GitHub, YouTube, Discord, Steam and Wallpaper Engine. Sign in below, or take the other links out.", signIn: true }, link);
   }
 });
 
