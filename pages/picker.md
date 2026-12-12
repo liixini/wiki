@@ -11,7 +11,7 @@ order: 1
 - Change the style in **Settings › Layout › Style**.
 - Narrow it down with the bar: filter by folder, colour or tag.
 
-### Avaliable Styles for the picker
+### Available Styles for the picker
 - **Slices**
 ![slices picker style](../media/9c93e0b168582761.webp)
 
