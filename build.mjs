@@ -132,8 +132,10 @@ function write(path, html) {
 const site = readSite();
 const md = markdown(MarkdownIt, container);
 readMedia();
-const pages = ordered(site, await readPages(site, md));
-for (const page of pages) {
+const allPages = await readPages(site, md);
+const homePage = allPages.find(page => page.id === HOME);
+const pages = ordered(site, allPages.filter(page => page.id !== HOME));
+for (const page of [...pages, ...(homePage ? [homePage] : [])]) {
   for (const name of mediaLinks(page.html).filter(each => !media.has(each))) {
     failIn(join(PAGES, `${page.id}.md`))(lineCount(page.source.slice(0, page.source.indexOf(MEDIA_LINK + name))) + 1, PICTURE_SAY.missing({ name }));
   }
@@ -153,6 +155,7 @@ for (const [name, source] of Object.entries(VENDOR)) copyFileSync(source, join(O
 mkdirSync(join(OUT, "source"), { recursive: true });
 copyFileSync(join(PAGES, TEMPLATE), join(OUT, "source", TEMPLATE));
 for (const page of pages) writeFileSync(join(OUT, "source", `${page.id}.md`), page.source);
+if (homePage) writeFileSync(join(OUT, "source", `${HOME}.md`), homePage.source);
 if (media.size) mkdirSync(join(OUT, MEDIA), { recursive: true });
 for (const [name, bytes] of media) writeFileSync(join(OUT, MEDIA, name), bytes);
 
@@ -160,11 +163,14 @@ const base = {
   site: escape(site.title), tagline: escape(site.tagline), report: escape(site.report), repo: escape(site.repo), base: "", scripts: "", page: "", footer: contactHtml(site.contact),
 };
 const home = `<div class="doors">${doors(site, pages, "./")}</div>`;
-const contribute = root => `<p class="contribute"><a href="${root}edit/?new">Write a new page</a></p>`;
+const homeContent = homePage
+  ? `<h1>${escape(homePage.title)}</h1><p class="lead">${escape(homePage.short)}</p>${homePage.html}`
+  : `<h1>Find an answer</h1><p class="lead">Type above, or pick the kind of help you need.</p>`;
+const homeActions = `<p class="contribute">${homePage ? '<a href="./edit/?page=index">Edit this homepage</a>  ' : ""}<a href="./edit/?new">Write a new page</a></p>`;
 
 write("", fill(template, {
   ...base, root: "./", title: escape(site.title), description: escape(site.description), nav: nav(site, pages, HOME, "./"), kind: "home",
-  body: `<h1>Find an answer</h1><p class="lead">Type above, or pick the kind of help you need.</p>${home}${contribute("./")}`,
+  body: `${homeContent}${home}${homeActions}`,
 }));
 
 writeFileSync(join(OUT, "404.html"), fill(template, {
@@ -174,7 +180,7 @@ writeFileSync(join(OUT, "404.html"), fill(template, {
 }));
 
 const siteData = JSON.stringify({
-  sections: site.sections, doors: site.doors, pages: pages.map(({ id, title, section, order }) => ({ id, title, section, order })), ...(site.postbox && { postbox: site.postbox }),
+  sections: site.sections, doors: site.doors, pages: [...pages, ...(homePage ? [homePage] : [])].map(({ id, title, section, order }) => ({ id, title, section, order })), ...(site.postbox && { postbox: site.postbox }),
 }).replace(/</g, "\\u003c");
 write("edit", fill(template, {
   ...base, root: "../", title: `Edit · ${escape(site.title)}`, description: escape(site.description), nav: nav(site, pages, "", "../"), kind: "editor-page",
