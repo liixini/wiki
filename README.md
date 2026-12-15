@@ -29,6 +29,7 @@ Every pull request is built automatically. If something is wrong, the build name
 ## Sections and home doors
 
 The sections in the sidebar and the three questions on the home page are listed in `site.txt`. Add a section there before using it in a page.
+Edit the text above the door cards in `pages/index.md`. It uses the normal page header and Markdown builder, so it can include headings, lists, tabs, pictures, videos, and links.
 
 ## Preview on your computer
 
